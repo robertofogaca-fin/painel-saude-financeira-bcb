@@ -1,0 +1,101 @@
+"""Funções compartilhadas pelas páginas do app: leitura dos dados e formatação."""
+from __future__ import annotations
+
+from pathlib import Path
+
+import pandas as pd
+import streamlit as st
+
+APP_DATA = Path(__file__).resolve().parents[1] / "data" / "app"
+
+# Identidade visual RF Analytics
+LARANJA = "#F56600"
+PRETO = "#111111"
+CINZA = "#8C8C8C"
+CINZA_CLARO = "#D9D9D9"
+PALETA = [LARANJA, PRETO, "#5B5B5B", "#F5A05B", "#A6A6A6"]
+FONTE = "Arial"
+
+FONTE_DADOS = ("Fonte: Banco Central do Brasil, IF.data (dados abertos, licença ODbL). "
+               "Visão de conglomerado prudencial liderado por instituição de pagamento.")
+AVISO = ("Painel educacional, com dados públicos. Não é recomendação de investimento "
+         "nem avaliação de risco de nenhuma instituição.")
+
+# Indicadores disponíveis: coluna -> (rótulo, formato, maior_é_melhor)
+INDICADORES = {
+    "indice_basileia":                    ("Índice de Basileia", "pct", True),
+    "indice_capital_principal":           ("Índice de Capital Principal", "pct", True),
+    "razao_alavancagem":                  ("Razão de Alavancagem", "pct", True),
+    "pl_sobre_ativo":                     ("PL / Ativo", "pct", True),
+    "roe_12m":                            ("ROE 12 meses", "pct", True),
+    "roa_12m":                            ("ROA 12 meses", "pct", True),
+    "custo_operacional_sobre_ativo_12m":  ("Custo operacional / Ativo (12m)", "pct", False),
+    "cresc_ativo_12m":                    ("Crescimento do ativo (12m)", "pct", True),
+    "cresc_carteira_12m":                 ("Crescimento da carteira de crédito (12m)", "pct", True),
+    "ativo_total":                        ("Ativo total", "brl", True),
+    "patrimonio_liquido":                 ("Patrimônio líquido", "brl", True),
+    "carteira_credito":                   ("Carteira de crédito", "brl", True),
+    "lucro_12m":                          ("Lucro líquido 12 meses", "brl", True),
+}
+
+
+@st.cache_data
+def carregar() -> tuple[pd.DataFrame, pd.DataFrame]:
+    ind = pd.read_parquet(APP_DATA / "mart_indicadores.parquet")
+    seg = pd.read_parquet(APP_DATA / "mart_segmento.parquet")
+    ind["nome"] = (ind["nome_conglomerado"]
+                   .str.replace(r"\s*-\s*PRUDENCIAL$", "", regex=True)
+                   .str.replace(r"\s+IP$", "", regex=True)
+                   .str.strip())
+    ind["data_base"] = pd.to_datetime(ind["data_base"])
+    for col in ("alerta_basileia_3_quedas", "alerta_pl_negativo", "alerta_prejuizo_12m",
+                "basileia_nao_comparavel"):
+        ind[col] = ind[col].astype("boolean").fillna(False).astype(bool)
+    seg["data_base"] = pd.to_datetime(seg["data_base"])
+    return ind, seg
+
+
+def rotulo_data(anomes: int) -> str:
+    return f"{anomes % 100:02d}/{anomes // 100}"
+
+
+def fmt_pct(v, casas: int = 1) -> str:
+    if pd.isna(v):
+        return "–"
+    return f"{v * 100:,.{casas}f}%".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def fmt_brl(v) -> str:
+    if pd.isna(v):
+        return "–"
+    for divisor, sufixo in ((1e9, "bi"), (1e6, "mi"), (1e3, "mil")):
+        if abs(v) >= divisor:
+            txt = f"{v / divisor:,.1f}".replace(",", "X").replace(".", ",").replace("X", ".")
+            return f"R$ {txt} {sufixo}"
+    return f"R$ {v:,.0f}".replace(",", ".")
+
+
+def fmt(v, tipo: str) -> str:
+    return fmt_pct(v) if tipo == "pct" else fmt_brl(v)
+
+
+def estilo_grafico(fig, altura: int = 380):
+    fig.update_layout(
+        height=altura,
+        font=dict(family=FONTE, color=PRETO),
+        plot_bgcolor="white",
+        paper_bgcolor="white",
+        margin=dict(l=10, r=10, t=40, b=10),
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0),
+        separators=",.",
+    )
+    fig.update_xaxes(showgrid=False, linecolor=CINZA_CLARO)
+    fig.update_yaxes(gridcolor="#EEEEEE", zeroline=False)
+    return fig
+
+
+def rodape() -> None:
+    st.divider()
+    st.caption(FONTE_DADOS)
+    st.caption(AVISO)
+    st.caption("Desenvolvido por Roberto Fogaça · RF Analytics")
