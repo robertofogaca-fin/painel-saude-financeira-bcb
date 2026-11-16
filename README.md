@@ -5,7 +5,7 @@
 ![DuckDB](https://img.shields.io/badge/DuckDB-SQL-F56600)
 ![Streamlit](https://img.shields.io/badge/Streamlit-app-F56600)
 
-**App publicado:** _link do Streamlit Community Cloud_
+**App publicado:** https://painel-ips-bcb.streamlit.app/
 
 Solidez, rentabilidade e crescimento dos **conglomerados liderados por instituições de pagamento (IPs)** reguladas pelo Banco Central do Brasil, construído de ponta a ponta com **dados públicos do IF.data**: extração via API, modelagem em SQL e um app web interativo.
 
