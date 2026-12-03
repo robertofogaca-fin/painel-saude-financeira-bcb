@@ -100,6 +100,7 @@ def main() -> None:
     html = (MODELO
             .replace("__DADOS__", json.dumps(dados, ensure_ascii=False))
             .replace("__ULTIMA__", dados["meta"]["ultima"])
+            .replace("__ANOMES__", str(dados["meta"]["ultima_data_base"]))
             .replace("__URL_APP__", URL_APP)
             .replace("__URL_GITHUB__", URL_GITHUB))
     SAIDA.parent.mkdir(parents=True, exist_ok=True)
@@ -167,7 +168,7 @@ table.ips tr:last-child td{border-bottom:0}
 <div class="kicker">Painel · dados públicos do Banco Central</div>
 <h1>Saúde financeira das <em>instituições de pagamento</em>.</h1>
 <p class="lead">Solidez, rentabilidade e crescimento dos conglomerados liderados por instituições de pagamento, a partir do IF.data. Dados até a data-base <b id="h-ultima"></b>.</p>
-<div class="btns"><a class="btn" href="__URL_APP__" target="_blank" rel="noopener">Versão interativa completa ↗</a><a class="btn ghost" href="__URL_GITHUB__" target="_blank" rel="noopener">Código no GitHub ↗</a></div>
+<div class="btns"><a class="btn" href="__URL_APP__" target="_blank" rel="noopener">Versão interativa completa ↗</a><a class="btn ghost" href="downloads/panorama_ips___ANOMES__.pdf" download>Relatório do trimestre (PDF)</a><a class="btn ghost" href="__URL_GITHUB__" target="_blank" rel="noopener">Código no GitHub ↗</a></div>
 </div></header>
 
 <section><div class="wrap">
