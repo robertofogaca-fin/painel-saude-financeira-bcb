@@ -1,6 +1,7 @@
 # Painel de Saúde Financeira das Instituições de Pagamento
 
 [![testes](https://github.com/robertofogaca-fin/painel-saude-financeira-bcb/actions/workflows/testes.yml/badge.svg)](https://github.com/robertofogaca-fin/painel-saude-financeira-bcb/actions/workflows/testes.yml)
+[![atualizar-dados](https://github.com/robertofogaca-fin/painel-saude-financeira-bcb/actions/workflows/atualizar-dados.yml/badge.svg)](https://github.com/robertofogaca-fin/painel-saude-financeira-bcb/actions/workflows/atualizar-dados.yml)
 ![Python](https://img.shields.io/badge/python-3.12+-111111)
 ![DuckDB](https://img.shields.io/badge/DuckDB-SQL-F56600)
 ![Streamlit](https://img.shields.io/badge/Streamlit-app-F56600)
@@ -15,7 +16,7 @@ Solidez, rentabilidade e crescimento dos **conglomerados liderados por institui�
 
 > Como estão a solidez, a rentabilidade e o crescimento das instituições de pagamento, e como elas se comparam entre si ao longo do tempo?
 
-Na data-base 06/2026 o painel cobre **153 conglomerados** que somam **R$ 919 bilhões em ativos**, com 12 trimestres de histórico (09/2023 a 06/2026).
+A série começa em 09/2023 e ganha um trimestre a cada nova publicação do IF.data, sem intervenção manual (veja [Atualização automática](#atualização-automática)).
 
 ## Stack (100% gratuita)
 
@@ -26,6 +27,7 @@ Na data-base 06/2026 o painel cobre **153 conglomerados** que somam **R$ 919 bil
 | Transformação | SQL (staging → universo → fatos → indicadores) |
 | Visualização | Streamlit + Plotly |
 | Qualidade | pytest com dados fictícios + GitHub Actions |
+| Atualização | GitHub Actions agendado (semanal) |
 
 ## Arquitetura
 
@@ -38,6 +40,18 @@ data/raw/*.parquet
    ▼
 data/warehouse.duckdb  ──►  data/app/*.parquet  ──►  app/ (Streamlit)
 ```
+
+## Atualização automática
+
+O workflow [`atualizar-dados`](.github/workflows/atualizar-dados.yml) roda toda segunda-feira e também pode ser disparado à mão em **Actions → atualizar-dados → Run workflow**:
+
+1. roda os testes;
+2. baixa do IF.data as datas-base novas e baixa de novo as 2 mais recentes, porque o BCB às vezes revisa a última publicação;
+3. recalcula os indicadores no DuckDB;
+4. aplica as travas de qualidade (decisão 8): se a publicação do BCB estiver incompleta, o workflow para sem tocar no app;
+5. se algum dado mudou (comparação por conteúdo, não por arquivo), faz commit de `data/app/`, e o Streamlit Cloud republica o app.
+
+Os Parquet brutos não vão para o Git: ficam no cache do GitHub Actions entre uma execução e outra.
 
 ## Decisões de modelagem
 

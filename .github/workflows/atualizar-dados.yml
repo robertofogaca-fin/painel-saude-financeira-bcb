@@ -1,0 +1,63 @@
+name: atualizar-dados
+
+# Busca no IF.data as datas-base novas, recalcula os indicadores e, se algum dado
+# mudou, faz commit de data/app/ em nome do Roberto. O Streamlit Cloud republica
+# o app sozinho a cada push.
+on:
+  schedule:
+    - cron: "23 9 * * 1"     # toda segunda-feira, 06:23 de Brasília
+  workflow_dispatch:          # botão "Run workflow" na aba Actions
+
+permissions:
+  contents: write
+
+concurrency:
+  group: atualizar-dados
+  cancel-in-progress: false
+
+jobs:
+  atualizar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instalar dependências
+        run: pip install python-bcb duckdb pandas pyarrow pytest
+
+      - name: Testes do pipeline
+        run: pytest -q
+
+      # Os Parquet brutos não vão para o Git: ficam no cache do Actions entre as execuções
+      - name: Restaurar dados brutos
+        uses: actions/cache@v4
+        with:
+          path: data/raw
+          key: ifdata-raw-${{ github.run_id }}
+          restore-keys: ifdata-raw-
+
+      - name: Extrair do IF.data
+        # baixa as datas novas e refaz as 2 mais recentes (o BCB às vezes revisa a última)
+        run: python src/extract_ifdata.py --recentes 2
+
+      - name: Montar indicadores
+        # para com erro se a data-base nova estiver incompleta: o app fica como está
+        run: python src/load_duckdb.py
+
+      - name: Commit dos dados novos
+        run: |
+          if [ -z "$(git status --porcelain data/app)" ]; then
+            echo "Nenhum dado novo no IF.data."
+            exit 0
+          fi
+          DATA=$(python -c "import json; d=str(json.load(open('data/app/metadata.json'))['ultima_data_base']); print(d[4:]+'/'+d[:4])")
+          git config user.name "Roberto Fogaça"
+          git config user.email "contato@robertofogaca.com.br"
+          git add data/app
+          git commit -m "Atualiza dados do IF.data (data-base $DATA)"
+          git push
+          echo "### Dados atualizados até a data-base $DATA" >> "$GITHUB_STEP_SUMMARY"

@@ -150,7 +150,8 @@ def rodape() -> None:
     if meta:
         atualizado = pd.to_datetime(meta["atualizado_em"]).strftime("%d/%m/%Y")
         st.caption(f"Dados até a data-base {rotulo_data(meta['ultima_data_base'])} · "
-                   f"atualizados em {atualizado}.")
+                   f"atualizados em {atualizado}. O painel busca novas publicações "
+                   "do IF.data toda semana.")
     st.caption(FONTE_DADOS)
     st.caption(AVISO)
     st.caption("Desenvolvido por Roberto Fogaça · RF Analytics")
