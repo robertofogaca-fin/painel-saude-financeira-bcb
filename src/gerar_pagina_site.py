@@ -160,7 +160,8 @@ table.ips tr:last-child td{border-bottom:0}
 </head>
 <body>
 <nav><div class="wrap"><b><a href="index.html">Roberto Fogaça</a></b>
-<div class="links"><a href="index.html#sobre">Sobre</a><a href="index.html#cases">Cases</a><a href="index.html#projetos">Projetos</a><a href="index.html#competencias">Competências</a><a href="index.html#trajetoria">Trajetória</a><a href="artigos.html">Artigos</a><a href="materiais.html">Materiais</a><a href="index.html#contato">Contato</a></div></div></nav>
+<div class="links"><a href="index.html#sobre">Sobre</a><a href="index.html#cases">Cases</a><details class="dd atual"><summary>Projetos</summary><div class="submenu"><a href="index.html#projetos">Todos os projetos<small>Visão geral na página inicial</small></a><a href="painel.html" aria-current="page">Painel das instituições de pagamento<small>Dados do Banco Central, atualizado toda semana</small></a><a href="https://github.com/robertofogaca-fin/capital_risk_br" target="_blank" rel="noopener">CapitalRiskBR ↗<small>Capital regulatório e Basileia III</small></a><a href="https://github.com/robertofogaca-fin/accounting-risk-analytics" target="_blank" rel="noopener">Accounting Risk Analytics ↗<small>Anomalias em lançamentos contábeis</small></a><a href="https://github.com/robertofogaca-fin/conciliador-sap" target="_blank" rel="noopener">Conciliador bancário ↗<small>Razão SAP x extrato</small></a></div></details><a href="index.html#competencias">Competências</a><a href="index.html#trajetoria">Trajetória</a><a href="artigos.html">Artigos</a><a href="materiais.html">Materiais</a><a href="index.html#contato">Contato</a></div></div></nav>
+<script>document.addEventListener("click",function(e){document.querySelectorAll("details.dd[open]").forEach(function(d){if(!d.contains(e.target))d.removeAttribute("open")})})</script>
 
 <header class="hero compact"><div class="wrap">
 <div class="kicker">Painel · dados públicos do Banco Central</div>
