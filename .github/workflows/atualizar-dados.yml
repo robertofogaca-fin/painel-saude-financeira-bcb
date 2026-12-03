@@ -5,7 +5,7 @@ name: atualizar-dados
 # o app sozinho a cada push.
 on:
   schedule:
-    - cron: "23 9 * * 1"     # toda segunda-feira, 06:23 de Brasília
+    - cron: "23 9 * * 1,4"   # segunda e quinta, 06:23 de Brasília (a quinta é a segunda chance se a API falhar)
   workflow_dispatch:          # botão "Run workflow" na aba Actions
 
 permissions:
@@ -20,9 +20,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
@@ -34,7 +34,7 @@ jobs:
 
       # Os Parquet brutos não vão para o Git: ficam no cache do Actions entre as execuções
       - name: Restaurar dados brutos
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: data/raw
           key: ifdata-raw-${{ github.run_id }}

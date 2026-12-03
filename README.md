@@ -43,7 +43,7 @@ data/warehouse.duckdb  ──►  data/app/*.parquet  ──►  app/ (Streamlit
 
 ## Atualização automática
 
-O workflow [`atualizar-dados`](.github/workflows/atualizar-dados.yml) roda toda segunda-feira e também pode ser disparado à mão em **Actions → atualizar-dados → Run workflow**:
+O workflow [`atualizar-dados`](.github/workflows/atualizar-dados.yml) roda às segundas e quintas (a quinta é uma segunda chance se a API do BCB estiver fora do ar) e também pode ser disparado à mão em **Actions → atualizar-dados → Run workflow**:
 
 1. roda os testes;
 2. baixa do IF.data as datas-base novas e baixa de novo as 2 mais recentes, porque o BCB às vezes revisa a última publicação;
@@ -61,7 +61,7 @@ Estas escolhas são o coração do projeto: sem elas os números estariam errado
 2. **Visão de conglomerado prudencial para todos os indicadores.** É a única visão em que o Índice de Basileia existe. Usar saldos individuais com Basileia do conglomerado misturaria perímetros diferentes.
 3. **Lucro e despesas vêm acumulados no semestre.** Março e setembro trazem o trimestre; junho e dezembro, o semestre inteiro. O pipeline converte para trimestre (`jun − mar`, `dez − set`) antes de calcular os indicadores de 12 meses.
 4. **COSIF 2.0 (2025).** Contas que mudaram de nome (ex.: *Carteira de Crédito Classificada* → *Carteira de Crédito*) são unificadas para manter a série comparável.
-5. **Qualidade dos dados da fonte.** A API devolveu a data-base 09/2025 com todas as linhas triplicadas; o staging remove as cópias exatas. A API também fica fora do ar com frequência (erro 500), por isso a extração repete cada chamada até 4 vezes, com espera crescente.
+5. **Qualidade dos dados da fonte.** A API devolveu a data-base 09/2025 com todas as linhas triplicadas; o staging remove as cópias exatas. A API também fica fora do ar com frequência (erro 500), por isso a extração repete cada chamada até 5 vezes, esperando de 30 segundos a 2 minutos entre elas.
 6. **Basileia acima de 100%.** Acontece em IPs com ativo ponderado pelo risco quase nulo. O número é verdadeiro, mas não comparável: fica marcado e o painel usa medianas.
 7. **Mudança no cadastro do IF.data (dez/2026).** A API deixou de devolver as linhas dos conglomerados (`Td = 'C'`). A regra do universo passou a usar só a linha da própria IP, e o nome do conglomerado vem de [`data/ref/conglomerados_prudenciais.csv`](data/ref/conglomerados_prudenciais.csv). O resultado é idêntico ao anterior nos trimestres já publicados.
 8. **Trava antes de publicar.** A carga para com erro, sem mexer em `data/app/`, se a data-base nova vier com menos de 90% dos conglomerados da anterior, sem Índice de Basileia, ou se o app fosse perder alguma data-base que já mostra.

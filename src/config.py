@@ -32,8 +32,8 @@ RELATORIOS = {
 
 # Rede: a API do IF.data costuma devolver erro 500 por alguns minutos
 TIMEOUT_S = 120
-TENTATIVAS = 4
-ESPERA_BASE_S = 10   # espera de 10s, 20s e 30s entre as tentativas
+TENTATIVAS = 5
+ESPERA_BASE_S = 30   # espera de 30s, 60s, 90s e 120s entre as tentativas (até ~5 min)
 
 # Checagem da data-base mais recente (antes de publicar no app).
 # Se o BCB publicou o cadastro, mas ainda não todos os balanços, a data nova
