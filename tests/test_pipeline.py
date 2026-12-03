@@ -52,19 +52,34 @@ def _valores(anomes, relatorio, i):
     return pd.DataFrame(linhas * 2)
 
 
-@pytest.fixture(scope="module")
-def con(tmp_path_factory):
+REF_CSV = ("cod_conglomerado,nome_conglomerado,segmento_prudencial,tcb,cnpj_lider,anomes_referencia\n"
+           "CP_A,A IP REF - PRUDENCIAL,S5,N4,IP_A,202503\n")
+
+
+def _montar(tmp_path_factory, com_linhas_conglomerado=True):
     raw = tmp_path_factory.mktemp("raw")
+    ref = raw / "ref.csv"
+    ref.write_text(REF_CSV, encoding="utf-8")
     for i, am in enumerate(TRIMESTRES):
         (raw / "cadastro").mkdir(exist_ok=True)
-        _cadastro(am).to_parquet(raw / "cadastro" / f"cadastro_{am}.parquet")
+        cad = _cadastro(am)
+        if not com_linhas_conglomerado:
+            cad = cad[cad["Td"] == "I"]
+        cad.to_parquet(raw / "cadastro" / f"cadastro_{am}.parquet")
         for rel in ("resumo", "capital", "dre"):
             pasta = raw / "valores" / rel
             pasta.mkdir(parents=True, exist_ok=True)
             _valores(am, rel, i).to_parquet(pasta / f"valores_{am}.parquet")
     c = duckdb.connect()
     for arq in sorted(SQL_DIR.glob("*.sql")):
-        c.execute(arq.read_text(encoding="utf-8").replace("{raw}", raw.as_posix())).fetchall()
+        sql = arq.read_text(encoding="utf-8").replace("{raw}", raw.as_posix())
+        c.execute(sql.replace("{ref}", ref.as_posix())).fetchall()
+    return c
+
+
+@pytest.fixture(scope="module")
+def con(tmp_path_factory):
+    c = _montar(tmp_path_factory)
     yield c
     c.close()
 
@@ -110,3 +125,13 @@ def test_roe_12m(con):
 def test_alerta_basileia_em_queda(con):
     r = _df(con, "SELECT anomes, alerta_basileia_3_quedas a FROM mart_indicadores ORDER BY anomes")
     assert r["a"].iloc[-1]
+
+
+def test_cadastro_sem_linhas_de_conglomerado_usa_referencia(tmp_path_factory):
+    # a API passou a devolver só as instituições (Td = 'I'): o universo é o mesmo
+    # e o nome do conglomerado vem de data/ref/
+    c = _montar(tmp_path_factory, com_linhas_conglomerado=False)
+    d = _df(c, "SELECT DISTINCT cod_conglomerado, nome_conglomerado, segmento_prudencial "
+               "FROM dim_conglomerado_ip")
+    assert d.values.tolist() == [["CP_A", "A IP REF - PRUDENCIAL", "S5"]]
+    assert len(_df(c, "SELECT * FROM mart_indicadores")) == len(TRIMESTRES)

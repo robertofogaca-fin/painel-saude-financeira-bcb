@@ -7,19 +7,33 @@ Executa, em ordem, os arquivos da pasta sql/ e cria data/warehouse.duckdb com:
   fct_conglomerado_trimestre           (fatos por trimestre, lucro já trimestralizado)
   mart_indicadores, mart_segmento      (o que o app vai usar)
 
-Depois roda checagens de qualidade e mostra um resumo.
+Depois roda checagens de qualidade, mostra um resumo e exporta para data/app/
+os Parquet que o app lê. A exportação só acontece se:
+  - a data-base mais recente estiver completa (senão o script para com erro), e
+  - o conteúdo mudou (senão os arquivos ficam como estão e não há commit novo).
 
 Uso (na raiz do projeto, com o venv ativo):
   python src/load_duckdb.py
 """
 from __future__ import annotations
 
+import json
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import duckdb
+import pandas as pd
 
-from config import APP_DATA, RAW, ROOT, WAREHOUSE
+from config import APP_DATA, MIN_COBERTURA_ULTIMA_DATA, RAW, REF_CONGLOMERADOS, ROOT, WAREHOUSE
+from qualidade import (DadosIncompletos, mesmos_dados, validar_contra_publicado,
+                       validar_ultima_data)
+
+BRASILIA = timezone(timedelta(hours=-3))
+TABELAS_APP = {  # tabela -> chave única (para ordenar e comparar)
+    "mart_indicadores": ["anomes", "cod_conglomerado"],
+    "mart_segmento": ["anomes"],
+}
 
 SQL_DIR = ROOT / "sql"
 
@@ -30,7 +44,9 @@ def executar_sql(con: duckdb.DuckDBPyConnection) -> None:
         sys.exit(f"Nenhum .sql encontrado em {SQL_DIR}")
     for arq in arquivos:
         print(f"-> {arq.name}")
-        sql = arq.read_text(encoding="utf-8").replace("{raw}", RAW.as_posix())
+        sql = (arq.read_text(encoding="utf-8")
+               .replace("{raw}", RAW.as_posix())
+               .replace("{ref}", REF_CONGLOMERADOS.as_posix()))
         con.execute(sql).fetchall()
 
 
@@ -68,14 +84,36 @@ def resumo(con: duckdb.DuckDBPyConnection) -> None:
     """))
 
 
-def exportar_para_app(con: duckdb.DuckDBPyConnection) -> None:
+def exportar_para_app(con: duckdb.DuckDBPyConnection) -> bool:
     """Exporta só as tabelas que o app usa, em Parquet (arquivos pequenos que vão
-    para o GitHub e permitem publicar o app sem o banco inteiro)."""
+    para o GitHub e permitem publicar o app sem o banco inteiro).
+    Devolve True se algum dado mudou."""
     APP_DATA.mkdir(parents=True, exist_ok=True)
-    for tabela in ("mart_indicadores", "mart_segmento"):
-        destino = (APP_DATA / f"{tabela}.parquet").as_posix()
-        con.execute(f"COPY {tabela} TO '{destino}' (FORMAT parquet)").fetchall()
-        print(f"  exportado: data/app/{tabela}.parquet")
+    mudou = False
+    for tabela, chaves in TABELAS_APP.items():
+        arq = APP_DATA / f"{tabela}.parquet"
+        novo = con.execute(f"SELECT * FROM {tabela} ORDER BY {', '.join(chaves)}").df()
+        if arq.exists() and mesmos_dados(pd.read_parquet(arq), novo, chaves):
+            print(f"  sem mudança: data/app/{tabela}.parquet")
+            continue
+        con.execute(f"COPY (SELECT * FROM {tabela} ORDER BY {', '.join(chaves)}) "
+                    f"TO '{arq.as_posix()}' (FORMAT parquet)").fetchall()
+        print(f"  exportado:   data/app/{tabela}.parquet")
+        mudou = True
+    return mudou
+
+
+def gravar_metadados(con: duckdb.DuckDBPyConnection) -> None:
+    """data/app/metadata.json: o que o app mostra no rodapé ("dados até ...")."""
+    datas = [r[0] for r in con.execute("SELECT anomes FROM mart_segmento ORDER BY 1").fetchall()]
+    meta = {
+        "primeira_data_base": datas[0],
+        "ultima_data_base": datas[-1],
+        "n_datas_base": len(datas),
+        "atualizado_em": datetime.now(BRASILIA).strftime("%Y-%m-%d"),
+    }
+    (APP_DATA / "metadata.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+    print(f"  metadados:   última data-base {datas[-1]}, {len(datas)} datas-base")
 
 
 def main() -> None:
@@ -85,8 +123,19 @@ def main() -> None:
         executar_sql(con)
         checar(con)
         resumo(con)
+        seg_novo = con.execute("SELECT * FROM mart_segmento").df()
+        arq_pub = APP_DATA / "mart_segmento.parquet"
+        seg_pub = pd.read_parquet(arq_pub) if arq_pub.exists() else pd.DataFrame()
+        try:
+            validar_ultima_data(seg_novo, MIN_COBERTURA_ULTIMA_DATA)
+            validar_contra_publicado(seg_novo, seg_pub)
+        except DadosIncompletos as erro:
+            sys.exit(f"\nERRO: {erro}\nO app não foi atualizado. Rode de novo em alguns dias.")
         print("\nExportando para o app")
-        exportar_para_app(con)
+        if exportar_para_app(con) or not (APP_DATA / "metadata.json").exists():
+            gravar_metadados(con)
+        else:
+            print("  nenhum dado novo: o app continua como está")
     print("\nPronto.")
 
 

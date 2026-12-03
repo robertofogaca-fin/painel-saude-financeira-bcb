@@ -6,9 +6,13 @@ ROOT = Path(__file__).resolve().parents[1]
 RAW = ROOT / "data" / "raw"
 WAREHOUSE = ROOT / "data" / "warehouse.duckdb"
 APP_DATA = ROOT / "data" / "app"  # Parquet pequenos que o app lê (vão para o GitHub)
+# Nome e segmento dos conglomerados prudenciais (versionado). Usado quando a API não
+# devolve as linhas de conglomerado do cadastro (Td = 'C').
+REF_CONGLOMERADOS = ROOT / "data" / "ref" / "conglomerados_prudenciais.csv"
 
-# Quantos trimestres publicados baixar (12 = 3 anos)
-N_TRIMESTRES = 12
+# Primeira data-base da série. A extração baixa tudo o que foi publicado desde então,
+# então cada novo trimestre entra na série sem tirar o mais antigo.
+DATA_INICIAL = 202309
 
 # Unidade de análise: conglomerado prudencial (TipoInstituicao = 1).
 # Motivo: o Índice de Basileia só existe nessa visão. Para evitar distorção,
@@ -26,6 +30,12 @@ RELATORIOS = {
     "5": "capital",
 }
 
-# Rede
+# Rede: a API do IF.data costuma devolver erro 500 por alguns minutos
 TIMEOUT_S = 120
-TENTATIVAS = 3
+TENTATIVAS = 4
+ESPERA_BASE_S = 10   # espera de 10s, 20s e 30s entre as tentativas
+
+# Checagem da data-base mais recente (antes de publicar no app).
+# Se o BCB publicou o cadastro, mas ainda não todos os balanços, a data nova
+# aparece "encolhida". Nesse caso a carga para e o app continua na data anterior.
+MIN_COBERTURA_ULTIMA_DATA = 0.90   # mínimo de conglomerados em relação à data anterior

@@ -1,7 +1,7 @@
 """
 Fase 2 · Extração do IF.data (Banco Central)
 
-Baixa, para os últimos N trimestres publicados:
+Baixa, para todas as datas-base publicadas desde DATA_INICIAL (config.py):
   - o cadastro de instituições (IfDataCadastro)
   - os relatórios do MVP na visão de conglomerado prudencial (IfDataValores)
 
@@ -11,9 +11,10 @@ Salva tudo em Parquet, sem filtrar nada (o filtro do universo é feito na Fase 3
   data/raw/manifesto_extracao.csv   (o que foi baixado e quantas linhas)
 
 Uso (na raiz do projeto, com o venv ativo):
-  python src/extract_ifdata.py                 # últimos 12 trimestres
-  python src/extract_ifdata.py --trimestres 4  # só os 4 mais recentes
-  python src/extract_ifdata.py --force         # baixa de novo o que já existe
+  python src/extract_ifdata.py                 # baixa só o que ainda não existe
+  python src/extract_ifdata.py --recentes 2    # baixa de novo as 2 datas mais recentes
+                                               # (o BCB às vezes revisa a última publicação)
+  python src/extract_ifdata.py --force         # baixa de novo tudo
 """
 from __future__ import annotations
 
@@ -24,7 +25,8 @@ from datetime import date, datetime
 import pandas as pd
 from bcb import IFDATA
 
-from config import N_TRIMESTRES, RAW, RELATORIOS, TENTATIVAS, TIMEOUT_S, TIPO_INSTITUICAO
+from config import (DATA_INICIAL, ESPERA_BASE_S, RAW, RELATORIOS, TENTATIVAS, TIMEOUT_S,
+                    TIPO_INSTITUICAO)
 
 ifdata = IFDATA(timeout=TIMEOUT_S)
 EP_CAD = ifdata.get_endpoint("IfDataCadastro")
@@ -47,22 +49,22 @@ def com_retentativa(func, *args, **kwargs) -> pd.DataFrame:
         except Exception as erro:  # noqa: BLE001
             if tentativa == TENTATIVAS:
                 raise
-            espera = 5 * tentativa
+            espera = ESPERA_BASE_S * tentativa
             log(f"  falha ({type(erro).__name__}); nova tentativa em {espera}s")
             time.sleep(espera)
     return pd.DataFrame()
 
 
-def trimestres_candidatos(hoje: date | None = None, limite: int = 40) -> list[int]:
-    """AAAAMM de mar/jun/set/dez, do mais recente para o mais antigo."""
+def trimestres_candidatos(hoje: date | None = None, desde: int = DATA_INICIAL) -> list[int]:
+    """AAAAMM de mar/jun/set/dez entre `desde` e hoje, do mais recente para o mais antigo."""
     hoje = hoje or date.today()
-    out, ano = [], hoje.year
-    while len(out) < limite:
+    out = []
+    for ano in range(hoje.year, desde // 100 - 1, -1):
         for mes in (12, 9, 6, 3):
-            if (ano, mes) <= (hoje.year, hoje.month):
-                out.append(ano * 100 + mes)
-        ano -= 1
-    return out[:limite]
+            anomes = ano * 100 + mes
+            if desde <= anomes and (ano, mes) <= (hoje.year, hoje.month):
+                out.append(anomes)
+    return out
 
 
 # ---------------------------------------------------------------- consultas
@@ -84,17 +86,17 @@ def salvar(df: pd.DataFrame, caminho) -> None:
     df.to_parquet(caminho, index=False)
 
 
-def extrair(n_trimestres: int, force: bool) -> pd.DataFrame:
+def extrair(force: bool, recentes: int = 0) -> pd.DataFrame:
     manifesto = []
     publicados = 0
 
     for anomes in trimestres_candidatos():
-        if publicados >= n_trimestres:
-            break
+        # as `recentes` datas publicadas mais novas são sempre baixadas de novo
+        refazer = force or publicados < recentes
 
         # 1) Cadastro: também serve para saber se a data-base já foi publicada
         arq_cad = RAW / "cadastro" / f"cadastro_{anomes}.parquet"
-        if arq_cad.exists() and not force:
+        if arq_cad.exists() and not refazer:
             n_cad = len(pd.read_parquet(arq_cad))
             log(f"{anomes} cadastro já existe ({n_cad} linhas)")
         else:
@@ -103,6 +105,10 @@ def extrair(n_trimestres: int, force: bool) -> pd.DataFrame:
             if n_cad == 0:
                 log(f"{anomes} ainda não publicado, pulando")
                 continue
+            # desde dez/2026 a API não devolve as linhas de conglomerado (Td = 'C');
+            # o SQL usa data/ref/ para o nome e o segmento (ver sql/02_universo.sql)
+            if "Td" in cad and not (cad["Td"] == "C").any():
+                log(f"{anomes} cadastro sem linhas de conglomerado: nomes vêm de data/ref/")
             salvar(cad, arq_cad)
             log(f"{anomes} cadastro salvo ({n_cad} linhas)")
 
@@ -112,7 +118,7 @@ def extrair(n_trimestres: int, force: bool) -> pd.DataFrame:
         # 2) Valores de cada relatório do MVP
         for num, nome in RELATORIOS.items():
             arq = RAW / "valores" / nome / f"valores_{anomes}.parquet"
-            if arq.exists() and not force:
+            if arq.exists() and not refazer:
                 n = len(pd.read_parquet(arq))
                 log(f"{anomes} {nome} já existe ({n} linhas)")
             else:
@@ -134,13 +140,14 @@ def extrair(n_trimestres: int, force: bool) -> pd.DataFrame:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Extração do IF.data (BCB)")
-    parser.add_argument("--trimestres", type=int, default=N_TRIMESTRES)
-    parser.add_argument("--force", action="store_true", help="baixa de novo o que já existe")
+    parser.add_argument("--force", action="store_true", help="baixa de novo tudo")
+    parser.add_argument("--recentes", type=int, default=0,
+                        help="baixa de novo as N datas-base publicadas mais recentes")
     args = parser.parse_args()
 
-    log(f"Início: {args.trimestres} trimestres, TipoInstituicao={TIPO_INSTITUICAO}, "
+    log(f"Início: datas-base desde {DATA_INICIAL}, TipoInstituicao={TIPO_INSTITUICAO}, "
         f"relatórios={list(RELATORIOS.values())}")
-    man = extrair(args.trimestres, args.force)
+    man = extrair(args.force, args.recentes)
 
     resumo = man.pivot(index="anomes", columns="arquivo", values="linhas").sort_index(ascending=False)
     print("\nResumo da extração (linhas por arquivo):")

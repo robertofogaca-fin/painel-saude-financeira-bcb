@@ -31,7 +31,7 @@ Na data-base 06/2026 o painel cobre **153 conglomerados** que somam **R$ 919 bil
 
 ```
 API IF.data (BCB)
-   │  src/extract_ifdata.py   cadastro + relatórios Resumo, DRE e Capital (12 trimestres)
+   │  src/extract_ifdata.py   cadastro + relatórios Resumo, DRE e Capital (desde 09/2023)
    ▼
 data/raw/*.parquet
    │  src/load_duckdb.py      executa sql/01 → sql/04 e roda checagens de qualidade
@@ -47,8 +47,10 @@ Estas escolhas são o coração do projeto: sem elas os números estariam errado
 2. **Visão de conglomerado prudencial para todos os indicadores.** É a única visão em que o Índice de Basileia existe. Usar saldos individuais com Basileia do conglomerado misturaria perímetros diferentes.
 3. **Lucro e despesas vêm acumulados no semestre.** Março e setembro trazem o trimestre; junho e dezembro, o semestre inteiro. O pipeline converte para trimestre (`jun − mar`, `dez − set`) antes de calcular os indicadores de 12 meses.
 4. **COSIF 2.0 (2025).** Contas que mudaram de nome (ex.: *Carteira de Crédito Classificada* → *Carteira de Crédito*) são unificadas para manter a série comparável.
-5. **Qualidade dos dados da fonte.** A API devolveu a data-base 09/2025 com todas as linhas triplicadas; a extração remove cópias exatas e falha se a mesma conta vier com saldos diferentes.
+5. **Qualidade dos dados da fonte.** A API devolveu a data-base 09/2025 com todas as linhas triplicadas; o staging remove as cópias exatas. A API também fica fora do ar com frequência (erro 500), por isso a extração repete cada chamada até 4 vezes, com espera crescente.
 6. **Basileia acima de 100%.** Acontece em IPs com ativo ponderado pelo risco quase nulo. O número é verdadeiro, mas não comparável: fica marcado e o painel usa medianas.
+7. **Mudança no cadastro do IF.data (dez/2026).** A API deixou de devolver as linhas dos conglomerados (`Td = 'C'`). A regra do universo passou a usar só a linha da própria IP, e o nome do conglomerado vem de [`data/ref/conglomerados_prudenciais.csv`](data/ref/conglomerados_prudenciais.csv). O resultado é idêntico ao anterior nos trimestres já publicados.
+8. **Trava antes de publicar.** A carga para com erro, sem mexer em `data/app/`, se a data-base nova vier com menos de 90% dos conglomerados da anterior, sem Índice de Basileia, ou se o app fosse perder alguma data-base que já mostra.
 
 ## Indicadores
 
@@ -77,7 +79,7 @@ python -m venv .venv
 .venv\Scripts\Activate.ps1          # Windows  (Linux/Mac: source .venv/bin/activate)
 pip install -r requirements.txt
 
-python src/extract_ifdata.py        # baixa 12 trimestres do IF.data (~5 min)
+python src/extract_ifdata.py        # baixa as datas-base desde 09/2023 (~5 min na primeira vez)
 python src/load_duckdb.py           # monta o DuckDB e exporta os dados do app
 streamlit run app/Home.py           # abre o painel
 pytest -v                           # testes
