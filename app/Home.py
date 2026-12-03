@@ -3,8 +3,8 @@ import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
-from dados import (LARANJA, PRETO, CINZA, carregar, estilo_grafico, fmt_brl, fmt_pct,
-                   rodape, rotulo_data)
+from dados import (GLOSSARIO, INDICADORES, LARANJA, PRETO, CINZA, carregar, estilo_grafico,
+                   fmt_brl, fmt_pct, rodape, rotulo_data)
 
 st.set_page_config(page_title="Saúde Financeira das IPs · RF Analytics", page_icon="📊",
                    layout="wide")
@@ -60,6 +60,37 @@ with col_b:
         "(ativo ponderado pelo risco muito pequeno, não comparável)"
     )
     st.caption("Use o menu lateral para comparar instituições, ver o ranking ou abrir a ficha de cada uma.")
+
+st.subheader("Alertas ao longo do tempo")
+ALERTAS = {"alerta_prejuizo_12m": ("Prejuízo em 12 meses", LARANJA),
+           "alerta_basileia_3_quedas": ("Basileia em queda por 3 trimestres", PRETO),
+           "alerta_pl_negativo": ("Patrimônio líquido negativo", CINZA)}
+# o prejuízo de 12 meses só existe a partir do 4º trimestre da série
+validas = ind.groupby("anomes")["lucro_12m"].transform(lambda s: s.notna().any())
+evol = (ind[validas].groupby("data_base")[list(ALERTAS)].sum().reset_index())
+fig = go.Figure()
+for col, (rot, cor) in ALERTAS.items():
+    fig.add_scatter(x=evol.data_base, y=evol[col], name=rot, mode="lines+markers",
+                    line=dict(color=cor, width=3 if col == "alerta_prejuizo_12m" else 2))
+fig.update_yaxes(title_text="Conglomerados")
+fig.update_xaxes(tickvals=evol.data_base, ticktext=evol.data_base.dt.strftime("%m/%Y"))
+st.plotly_chart(estilo_grafico(fig, 340), width="stretch")
+
+anteriores = [a for a in datas if a < anomes]
+if anteriores:
+    ant = anteriores[0]
+    lista = lambda am: set(ind[(ind.anomes == am) & ind.alerta_prejuizo_12m]["nome"])  # noqa: E731
+    entraram, sairam = sorted(lista(anomes) - lista(ant)), sorted(lista(ant) - lista(anomes))
+    with st.expander(f"Prejuízo em 12 meses: quem entrou e quem saiu da lista "
+                     f"({rotulo_data(ant)} → {rotulo_data(anomes)})"):
+        e, s_ = st.columns(2)
+        e.markdown(f"**Entraram ({len(entraram)})**\n\n" + ("\n".join(f"- {n}" for n in entraram) or "Nenhuma"))
+        s_.markdown(f"**Saíram ({len(sairam)})**\n\n" + ("\n".join(f"- {n}" for n in sairam) or "Nenhuma"))
+        st.caption("Sair da lista pode significar lucro nos últimos 12 meses ou que a instituição "
+                   "deixou o universo do painel.")
+
+with st.expander("Glossário dos indicadores"):
+    st.markdown("\n".join(f"- **{INDICADORES[c][0]}:** {txt}" for c, txt in GLOSSARIO.items()))
 
 with st.expander("Metodologia"):
     st.markdown("""

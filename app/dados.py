@@ -1,6 +1,7 @@
 """Funções compartilhadas pelas páginas do app: leitura dos dados e formatação."""
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pandas as pd
@@ -37,6 +38,55 @@ INDICADORES = {
     "carteira_credito":                   ("Carteira de crédito", "brl", True),
     "lucro_12m":                          ("Lucro líquido 12 meses", "brl", True),
 }
+
+
+# O que cada indicador mede e como é calculado (aparece abaixo dos seletores)
+GLOSSARIO = {
+    "indice_basileia": "Patrimônio de Referência dividido pelos ativos ponderados pelo risco (RWA), "
+                       "informado pelo BCB. Mede quanto capital a instituição tem para cada real de risco. "
+                       "Acima de 100% indica RWA muito pequeno e não é comparável.",
+    "indice_capital_principal": "Capital Principal (a parte de maior qualidade do capital, basicamente o PL "
+                                "menos ajustes prudenciais) dividido pelo RWA.",
+    "razao_alavancagem": "Capital Nível I dividido pela exposição total, sem ponderação pelo risco. "
+                         "Complementa o Basileia: mostra o tamanho do balanço frente ao capital.",
+    "pl_sobre_ativo": "Patrimônio líquido dividido pelo ativo total. Quanto do balanço é financiado "
+                      "com capital próprio.",
+    "roe_12m": "Lucro líquido dos 4 últimos trimestres dividido pela média do PL "
+               "(data-base atual e 12 meses antes).",
+    "roa_12m": "Lucro líquido dos 4 últimos trimestres dividido pela média do ativo total.",
+    "custo_operacional_sobre_ativo_12m": "Despesas de pessoal e administrativas dos 4 últimos trimestres "
+                                         "divididas pelo ativo médio. Quanto menor, mais eficiente.",
+    "cresc_ativo_12m": "Variação do ativo total contra a mesma data-base do ano anterior.",
+    "cresc_carteira_12m": "Variação da carteira de crédito contra a mesma data-base do ano anterior.",
+    "ativo_total": "Total de ativos do conglomerado prudencial.",
+    "patrimonio_liquido": "Patrimônio líquido do conglomerado prudencial.",
+    "carteira_credito": "Carteira de crédito classificada (operações com risco de crédito).",
+    "lucro_12m": "Soma do lucro líquido dos 4 últimos trimestres. O IF.data publica o lucro acumulado "
+                 "no semestre; o painel converte para trimestre antes de somar.",
+}
+
+
+@st.cache_data
+def carregar_meta() -> dict:
+    """Metadados da última atualização (gravados por src/load_duckdb.py)."""
+    arq = APP_DATA / "metadata.json"
+    return json.loads(arq.read_text(encoding="utf-8")) if arq.exists() else {}
+
+
+def csv_excel(df: pd.DataFrame) -> bytes:
+    """CSV que abre direto no Excel em português: ponto e vírgula e vírgula decimal."""
+    return df.to_csv(index=False, sep=";", decimal=",", encoding="utf-8-sig").encode("utf-8-sig")
+
+
+def tabela_numerica(df: pd.DataFrame, colunas: list[str]) -> pd.DataFrame:
+    """Recorte com valores numéricos (sem formatação) e cabeçalhos legíveis, para download."""
+    out = df[colunas].copy()
+    if "anomes" in out:
+        out["anomes"] = out["anomes"].map(rotulo_data)
+    nomes = {c: INDICADORES[c][0] for c in colunas if c in INDICADORES}
+    nomes |= {"anomes": "Data-base", "nome": "Instituição", "cnpj_ip_lider": "CNPJ da IP líder",
+              "segmento_prudencial": "Segmento", "Posição": "Posição"}
+    return out.rename(columns=nomes)
 
 
 @st.cache_data
@@ -96,6 +146,11 @@ def estilo_grafico(fig, altura: int = 380):
 
 def rodape() -> None:
     st.divider()
+    meta = carregar_meta()
+    if meta:
+        atualizado = pd.to_datetime(meta["atualizado_em"]).strftime("%d/%m/%Y")
+        st.caption(f"Dados até a data-base {rotulo_data(meta['ultima_data_base'])} · "
+                   f"atualizados em {atualizado}.")
     st.caption(FONTE_DADOS)
     st.caption(AVISO)
     st.caption("Desenvolvido por Roberto Fogaça · RF Analytics")

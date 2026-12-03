@@ -64,6 +64,14 @@ Estas escolhas são o coração do projeto: sem elas os números estariam errado
 | Crescimento 12m | Ativo e carteira de crédito contra a mesma data do ano anterior |
 | Alertas | PL negativo · Basileia em queda por 3 trimestres · prejuízo em 12 meses |
 
+## O que o app oferece
+
+- **Home:** números do segmento, evolução das medianas, 10 maiores, concentração, evolução dos alertas ao longo do tempo e quem entrou ou saiu da lista de prejuízo em 12 meses.
+- **Comparativo:** até 5 instituições contra a mediana do segmento.
+- **Ranking:** ordena por qualquer indicador, com filtro de porte.
+- **Ficha da instituição:** histórico completo e alertas.
+- **Em todas as páginas:** definição do indicador escolhido, glossário, download em CSV (no formato do Excel em português) e a data da última atualização no rodapé.
+
 ## Telas
 
 | Comparativo | Ranking | Ficha da instituição |

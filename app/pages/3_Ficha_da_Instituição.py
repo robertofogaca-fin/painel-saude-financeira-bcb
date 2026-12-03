@@ -2,8 +2,8 @@
 import plotly.graph_objects as go
 import streamlit as st
 
-from dados import (CINZA, LARANJA, PRETO, carregar, estilo_grafico, fmt_brl, fmt_pct, rodape,
-                   rotulo_data)
+from dados import (CINZA, INDICADORES, LARANJA, PRETO, carregar, csv_excel, estilo_grafico,
+                   fmt_brl, fmt_pct, rodape, rotulo_data, tabela_numerica)
 
 st.set_page_config(page_title="Ficha da instituição · RF Analytics", page_icon="📊", layout="wide")
 ind, seg = carregar()
@@ -79,5 +79,11 @@ for c in ["ativo_total", "patrimonio_liquido", "carteira_credito", "lucro_liquid
 for c in ["indice_basileia", "roe_12m", "pl_sobre_ativo"]:
     t[c] = t[c].map(fmt_pct)
 st.dataframe(t.rename(columns=cols), hide_index=True, width="stretch")
+hist = tabela_numerica(h.sort_values("anomes", ascending=False),
+                       ["anomes", "nome", "cnpj_ip_lider", "lucro_liquido_trim"]
+                       + [c for c in INDICADORES if c in h])
+st.download_button("Baixar histórico (CSV)", csv_excel(hist.rename(
+                   columns={"lucro_liquido_trim": "Lucro do trimestre"})),
+                   file_name=f"ficha_{atual.cnpj_ip_lider}.csv", mime="text/csv")
 
 rodape()

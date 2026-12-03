@@ -2,7 +2,8 @@
 import plotly.express as px
 import streamlit as st
 
-from dados import INDICADORES, PALETA, carregar, estilo_grafico, fmt, rodape, rotulo_data
+from dados import (GLOSSARIO, INDICADORES, PALETA, carregar, csv_excel, estilo_grafico, fmt,
+                   rodape, rotulo_data, tabela_numerica)
 
 st.set_page_config(page_title="Comparativo · RF Analytics", page_icon="📊", layout="wide")
 ind, seg = carregar()
@@ -15,6 +16,7 @@ nomes = sorted(ind["nome"].unique())
 escolhidos = st.multiselect("Instituições (até 5)", nomes, default=padrao, max_selections=5)
 indicador = st.selectbox("Indicador", list(INDICADORES), format_func=lambda c: INDICADORES[c][0])
 rotulo, tipo, _ = INDICADORES[indicador]
+st.caption(f"**{rotulo}:** {GLOSSARIO[indicador]}")
 mostrar_mediana = st.checkbox("Mostrar mediana do segmento", value=True)
 
 if not escolhidos:
@@ -40,5 +42,14 @@ tabela = tabela.apply(lambda col: col.map(lambda v: fmt(v, INDICADORES[col.name]
 tabela.columns = [INDICADORES[c][0] for c in tabela.columns]
 tabela.index.name = "Instituição"
 st.dataframe(tabela, width="stretch")
+
+serie = tabela_numerica(dados, ["anomes", "nome", indicador])
+if mostrar_mediana:
+    serie = serie.merge(tabela_numerica(med.assign(anomes=med["data_base"].dt.year * 100
+                                                   + med["data_base"].dt.month),
+                                        ["anomes", indicador])
+                        .rename(columns={rotulo: "Mediana do segmento"}), on="Data-base", how="left")
+st.download_button("Baixar série histórica (CSV)", csv_excel(serie),
+                   file_name=f"comparativo_{indicador}.csv", mime="text/csv")
 
 rodape()
