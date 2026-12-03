@@ -5,3 +5,4 @@ __pycache__/
 data/raw/
 *.duckdb
 # data/app/ NÃO é ignorado: são os Parquet pequenos que o app publicado lê
+site/
