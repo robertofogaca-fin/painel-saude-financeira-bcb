@@ -49,9 +49,15 @@ O workflow [`atualizar-dados`](.github/workflows/atualizar-dados.yml) roda às s
 2. baixa do IF.data as datas-base novas e baixa de novo as 2 mais recentes, porque o BCB às vezes revisa a última publicação;
 3. recalcula os indicadores no DuckDB;
 4. aplica as travas de qualidade (decisão 8): se a publicação do BCB estiver incompleta, o workflow para sem tocar no app;
-5. se algum dado mudou (comparação por conteúdo, não por arquivo), faz commit de `data/app/`, e o Streamlit Cloud republica o app.
+5. se algum dado mudou (comparação por conteúdo, não por arquivo), gera o relatório em PDF e faz commit de `data/app/` e `relatorios/`; o Streamlit Cloud republica o app;
+6. deixa a página do site (`painel.html`) para baixar nos artefatos da execução;
+7. se for uma **data-base nova** (e não só uma revisão), abre uma issue no repositório com os destaques do trimestre e uma lista do que falta fazer (conferir o relatório, atualizar o site, post).
 
 Os Parquet brutos não vão para o Git: ficam no cache do GitHub Actions entre uma execução e outra.
+
+## Relatório trimestral
+
+A cada data-base, [`src/gerar_relatorio.py`](src/gerar_relatorio.py) monta um panorama do segmento em PDF, em [`relatorios/`](relatorios/): indicadores com variação no trimestre e em 12 meses, destaques escritos a partir dos números, gráficos, as 10 maiores instituições, os maiores crescimentos e quem entrou ou saiu da lista de prejuízo. Nenhum texto é escrito à mão: tudo muda sozinho com os dados.
 
 ## Decisões de modelagem
 
@@ -104,6 +110,8 @@ pip install -r requirements.txt
 python src/extract_ifdata.py        # baixa as datas-base desde 09/2023 (~5 min na primeira vez)
 python src/load_duckdb.py           # monta o DuckDB e exporta os dados do app
 streamlit run app/Home.py           # abre o painel
+python src/gerar_relatorio.py       # relatório trimestral em PDF (relatorios/)
+python src/gerar_pagina_site.py     # versão estática para o site (site/painel.html)
 pytest -v                           # testes
 ```
 
@@ -113,8 +121,9 @@ pytest -v                           # testes
 ├── app/                    # Streamlit: Home + páginas Comparativo, Ranking e Ficha
 ├── data/app/               # Parquet pequenos lidos pelo app (versionados)
 ├── notebooks/              # 01_exploracao_ifdata.ipynb (Fase 1)
+├── relatorios/             # panorama trimestral em PDF, um por data-base
 ├── sql/                    # 01_staging · 02_universo · 03_fatos · 04_indicadores
-├── src/                    # config, extração e carga
+├── src/                    # config, extração, carga, relatório e página do site
 └── tests/                  # testes do pipeline SQL com dados fictícios
 ```
 
