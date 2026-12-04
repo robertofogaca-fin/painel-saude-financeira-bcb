@@ -70,6 +70,7 @@ def montar_dados() -> dict:
             "prejuizo": int(d.alerta_prejuizo_12m.sum()) if tem_12m else None,
             "quedas": int(d.alerta_basileia_3_quedas.sum()),
             "pl_neg": int(d.alerta_pl_negativo.sum()),
+            "conta": _limpo(s.get("conta_pagamento_segmento")),
         })
 
     # Tabela da data-base mais recente
@@ -84,6 +85,7 @@ def montar_dados() -> dict:
         "roe": _limpo(r.roe_12m),
         "cresc": _limpo(r.cresc_ativo_12m),
         "lucro": _limpo(r.lucro_12m),
+        "conta": _limpo(getattr(r, "conta_pagamento_prepaga", None)),
         "alertas": [txt for col, txt in (("alerta_prejuizo_12m", "Prejuízo 12m"),
                                          ("alerta_basileia_3_quedas", "Basileia em queda"),
                                          ("alerta_pl_negativo", "PL negativo")) if getattr(r, col)],
@@ -180,6 +182,7 @@ table.ips tr:last-child td{border-bottom:0}
   <div class="grafico"><h3>Solidez e rentabilidade</h3><p>Medianas do segmento: Índice de Basileia e ROE de 12 meses</p><div class="plot" id="g-medianas"></div></div>
   <div class="grafico"><h3>Concentração</h3><p>Participação dos 5 maiores no ativo do segmento</p><div class="plot" id="g-top5"></div></div>
   <div class="grafico"><h3>Alertas ao longo do tempo</h3><p>Número de conglomerados em cada situação</p><div class="plot" id="g-alertas"></div></div>
+  <div class="grafico"><h3>Saldo de contas pré-pagas</h3><p>Soma do segmento, em R$ bilhões (dado disponível a partir de 03/2025)</p><div class="plot" id="g-conta"></div></div>
 </div>
 </div></section>
 
@@ -190,7 +193,7 @@ table.ips tr:last-child td{border-bottom:0}
 <div class="barra-tabela"><input id="busca" type="search" placeholder="Buscar instituição" aria-label="Buscar instituição"><button class="btn small outline" id="mais" type="button">Mostrar todas</button></div>
 <div class="tabela-wrap"><table class="ips"><thead><tr>
 <th data-k="nome">Instituição</th><th data-k="seg">Segmento</th><th data-k="ativo">Ativo</th><th data-k="pl">Patrimônio líquido</th>
-<th data-k="basileia">Basileia</th><th data-k="roe">ROE 12m</th><th data-k="cresc">Cresc. ativo 12m</th><th data-k="lucro">Lucro 12m</th>
+<th data-k="basileia">Basileia</th><th data-k="roe">ROE 12m</th><th data-k="cresc">Cresc. ativo 12m</th><th data-k="lucro">Lucro 12m</th><th data-k="conta">Contas pré-pagas</th>
 </tr></thead><tbody id="linhas"></tbody></table></div>
 </div></section>
 
@@ -201,6 +204,7 @@ table.ips tr:last-child td{border-bottom:0}
 <p><b>Universo.</b> Só entram as instituições de pagamento autorizadas, ativas e que lideram o próprio conglomerado prudencial. As que fazem parte de grupos bancários ficam de fora, porque o Índice de Basileia delas é o do banco.</p>
 <p><b>Lucro.</b> O IF.data publica o lucro acumulado no semestre. O painel converte para trimestre antes de somar os 12 meses, senão o ROE sairia errado.</p>
 <p><b>Medianas.</b> Os comparativos usam mediana, e não média, para que instituições muito pequenas ou com Basileia não comparável não distorçam o segmento.</p>
+<p><b>Saldo de contas pré-pagas.</b> Saldo que os clientes mantêm em contas de pagamento pré-pagas (conta COSIF 4193000009, no Passivo). Pela Resolução BCB 80/2021, esse saldo precisa estar em títulos públicos federais ou depositado no Banco Central. O painel não calcula essa cobertura: o relatório de Ativo do IF.data não separa essas contas.</p>
 <p><b>Atualização.</b> Uma rotina automática busca novas publicações do IF.data toda semana e só atualiza os dados depois de checagens de qualidade.</p>
 </div>
 <p class="note" id="rodape"></p>
@@ -265,6 +269,9 @@ function desenhar() {
     {x, y: S.map(s => s.quedas), name: 'Basileia em queda por 3 trimestres', mode: 'lines+markers', line: {color: cor.txt, width: 2}},
     {x, y: S.map(s => s.pl_neg), name: 'PL negativo', mode: 'lines+markers', line: {color: cor.muted, width: 2}},
   ], base(',d', {margin: {l: 52, r: 12, t: 84, b: 62}, legend: {orientation: 'h', y: 1.42, x: 0}}), cfg);
+  const sc = S.filter(s => s.conta != null);
+  Plotly.react('g-conta', [{x: sc.map(s => s.data), y: sc.map(s => s.conta / 1e9), type: 'bar', marker: {color: cor.acc},
+    hovertemplate: 'R$ %{y:,.1f} bi<extra></extra>'}], base(',.0f'), cfg);
 }
 if (window.Plotly) desenhar();
 window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => window.Plotly && desenhar());
@@ -287,7 +294,7 @@ function linhas() {
     <td>${t.nome}${t.alertas.map(a => `<span class="alerta">${a}</span>`).join('')}</td><td>${t.seg ?? '–'}</td>
     <td>${brl(t.ativo)}</td><td>${brl(t.pl)}</td>
     <td>${t.nc ? '<span class="nc">não comparável</span>' : pct(t.basileia)}</td>
-    <td>${pct(t.roe)}</td><td>${pct(t.cresc)}</td><td>${brl(t.lucro)}</td></tr>`).join('');
+    <td>${pct(t.roe)}</td><td>${pct(t.cresc)}</td><td>${brl(t.lucro)}</td><td>${brl(t.conta)}</td></tr>`).join('');
   const bt = document.getElementById('mais');
   bt.style.display = q ? 'none' : '';
   bt.textContent = todas ? 'Mostrar só as 20 maiores' : `Mostrar todas (${n})`;

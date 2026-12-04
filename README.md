@@ -8,7 +8,7 @@
 
 **App publicado:** https://painel-ips-bcb.streamlit.app/
 
-Solidez, rentabilidade e crescimento dos **conglomerados liderados por instituições de pagamento (IPs)** reguladas pelo Banco Central do Brasil, construído de ponta a ponta com **dados públicos do IF.data**: extração via API, modelagem em SQL e um app web interativo.
+Solidez, rentabilidade e crescimento dos **conglomerados liderados por instituições de pagamento (IPs)** reguladas pelo Banco Central do Brasil, construído de ponta a ponta com **dados públicos do IF.data**: extração automatizada, modelagem em SQL e um app web interativo.
 
 ![Visão geral](docs/img/01_home.png)
 
@@ -22,7 +22,7 @@ A série começa em 09/2023 e ganha um trimestre a cada nova publicação do IF.
 
 | Camada | Ferramenta |
 |---|---|
-| Extração | Python, [`python-bcb`](https://github.com/wilsonfreitas/python-bcb), API OData do IF.data |
+| Extração | Python (biblioteca padrão), arquivos JSON do [site do IF.data](https://www3.bcb.gov.br/ifdata/) |
 | Armazenamento | Parquet + DuckDB |
 | Transformação | SQL (staging → universo → fatos → indicadores) |
 | Visualização | Streamlit + Plotly |
@@ -32,8 +32,8 @@ A série começa em 09/2023 e ganha um trimestre a cada nova publicação do IF.
 ## Arquitetura
 
 ```
-API IF.data (BCB)
-   │  src/extract_ifdata.py   cadastro + relatórios Resumo, DRE e Capital (desde 09/2023)
+Site do IF.data (BCB) + data/historico/
+   │  src/extract_ifdata.py   cadastro + Resumo, DRE, Capital, Ativo e Passivo (desde 09/2023)
    ▼
 data/raw/*.parquet
    │  src/load_duckdb.py      executa sql/01 → sql/04 e roda checagens de qualidade
@@ -43,10 +43,10 @@ data/warehouse.duckdb  ──►  data/app/*.parquet  ──►  app/ (Streamlit
 
 ## Atualização automática
 
-O workflow [`atualizar-dados`](.github/workflows/atualizar-dados.yml) roda às segundas e quintas (a quinta é uma segunda chance se a API do BCB estiver fora do ar) e também pode ser disparado à mão em **Actions → atualizar-dados → Run workflow**:
+O workflow [`atualizar-dados`](.github/workflows/atualizar-dados.yml) roda às segundas e quintas (a quinta é uma segunda chance se o site do BCB estiver fora do ar) e também pode ser disparado à mão em **Actions → atualizar-dados → Run workflow**:
 
 1. roda os testes;
-2. baixa do IF.data as datas-base novas e baixa de novo as 2 mais recentes, porque o BCB às vezes revisa a última publicação;
+2. baixa do IF.data as datas-base novas e baixa de novo as 5 mais recentes, porque em dezembro o BCB republica os 4 trimestres anteriores;
 3. recalcula os indicadores no DuckDB;
 4. aplica as travas de qualidade (decisão 8): se a publicação do BCB estiver incompleta, o workflow para sem tocar no app;
 5. se algum dado mudou (comparação por conteúdo, não por arquivo), gera o relatório em PDF e faz commit de `data/app/` e `relatorios/`; o Streamlit Cloud republica o app;
@@ -67,10 +67,11 @@ Estas escolhas são o coração do projeto: sem elas os números estariam errado
 2. **Visão de conglomerado prudencial para todos os indicadores.** É a única visão em que o Índice de Basileia existe. Usar saldos individuais com Basileia do conglomerado misturaria perímetros diferentes.
 3. **Lucro e despesas vêm acumulados no semestre.** Março e setembro trazem o trimestre; junho e dezembro, o semestre inteiro. O pipeline converte para trimestre (`jun − mar`, `dez − set`) antes de calcular os indicadores de 12 meses.
 4. **COSIF 2.0 (2025).** Contas que mudaram de nome (ex.: *Carteira de Crédito Classificada* → *Carteira de Crédito*) são unificadas para manter a série comparável.
-5. **Qualidade dos dados da fonte.** A API devolveu a data-base 09/2025 com todas as linhas triplicadas; o staging remove as cópias exatas. A API também fica fora do ar com frequência (erro 500), por isso a extração repete cada chamada até 5 vezes, esperando de 30 segundos a 2 minutos entre elas.
+5. **Qualidade dos dados da fonte.** A API devolveu a data-base 09/2025 com todas as linhas triplicadas; o staging remove as cópias exatas. Os servidores do BCB também ficam fora do ar com frequência, por isso a extração repete cada chamada até 5 vezes, esperando de 30 segundos a 2 minutos entre elas.
 6. **Basileia acima de 100%.** Acontece em IPs com ativo ponderado pelo risco quase nulo. O número é verdadeiro, mas não comparável: fica marcado e o painel usa medianas.
 7. **Mudança no cadastro do IF.data (dez/2026).** A API deixou de devolver as linhas dos conglomerados (`Td = 'C'`). A regra do universo passou a usar só a linha da própria IP, e o nome do conglomerado vem de [`data/ref/conglomerados_prudenciais.csv`](data/ref/conglomerados_prudenciais.csv). O resultado é idêntico ao anterior nos trimestres já publicados.
-8. **Trava antes de publicar.** A carga para com erro, sem mexer em `data/app/`, se a data-base nova vier com menos de 90% dos conglomerados da anterior, sem Índice de Basileia, ou se o app fosse perder alguma data-base que já mostra.
+8. **Fonte: do OData para os arquivos do site (dez/2026).** A API Olinda (OData) do IF.data passou a devolver erro 500 em nov/2026. A extração agora lê os mesmos arquivos JSON que a página oficial do IF.data usa e os converte para o formato da API ([`src/fonte_site.py`](src/fonte_site.py)), então o SQL não mudou. Conferido em 06/2026: contas, nomes de colunas e saldos idênticos. O catálogo do site começa em 03/2025; as datas de 09/2023 a 12/2024 vêm de [`data/historico/`](data/historico/LEIA-ME.md), com o que a API entregou quando funcionava. O site não informa qual IP lidera cada conglomerado: vale o líder já conhecido, senão a única IP do conglomerado, senão a maior.
+9. **Trava antes de publicar.** A carga para com erro, sem mexer em `data/app/`, se a data-base nova vier com menos de 90% dos conglomerados da anterior, sem Índice de Basileia, ou se o app fosse perder alguma data-base que já mostra.
 
 ## Indicadores
 
@@ -83,10 +84,13 @@ Estas escolhas são o coração do projeto: sem elas os números estariam errado
 | Custo operacional / Ativo | (Despesas de pessoal + administrativas, 12m) / Ativo médio |
 | Crescimento 12m | Ativo e carteira de crédito contra a mesma data do ano anterior |
 | Alertas | PL negativo · Basileia em queda por 3 trimestres · prejuízo em 12 meses |
+| Saldo de contas pré-pagas | Saldo em conta de pagamento pré-paga (COSIF 4193000009) e sua participação no passivo exigível; a partir de 03/2025 |
+
+**Sobre o saldo de contas pré-pagas:** pela Resolução BCB 80/2021, o saldo das contas de pagamento precisa estar aplicado em títulos públicos federais ou depositado no Banco Central. O painel mostra o saldo, mas **não calcula essa cobertura**: o relatório de Ativo do IF.data não separa os títulos públicos dos demais títulos, e os recursos no BCB ficam misturados em "Outros Ativos Realizáveis". Uma aproximação daria resultados enganosos. A medida exata exige os balancetes COSIF.
 
 ## O que o app oferece
 
-- **Home:** números do segmento, evolução das medianas, 10 maiores, concentração, evolução dos alertas ao longo do tempo e quem entrou ou saiu da lista de prejuízo em 12 meses.
+- **Home:** números do segmento, evolução das medianas, 10 maiores, concentração, saldo de contas pré-pagas, evolução dos alertas ao longo do tempo e quem entrou ou saiu da lista de prejuízo em 12 meses.
 - **Comparativo:** até 5 instituições contra a mediana do segmento.
 - **Ranking:** ordena por qualquer indicador, com filtro de porte.
 - **Ficha da instituição:** histórico completo e alertas.
@@ -120,6 +124,8 @@ pytest -v                           # testes
 ```
 ├── app/                    # Streamlit: Home + páginas Comparativo, Ranking e Ficha
 ├── data/app/               # Parquet pequenos lidos pelo app (versionados)
+├── data/historico/         # datas-base de 09/2023 a 12/2024 (API Olinda), filtradas às IPs
+├── data/ref/               # nome e líder conhecido de cada conglomerado prudencial
 ├── notebooks/              # 01_exploracao_ifdata.ipynb (Fase 1)
 ├── relatorios/             # panorama trimestral em PDF, um por data-base
 ├── sql/                    # 01_staging · 02_universo · 03_fatos · 04_indicadores

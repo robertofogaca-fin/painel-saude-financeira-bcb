@@ -29,7 +29,7 @@ jobs:
           python-version: "3.12"
 
       - name: Instalar dependências
-        run: pip install python-bcb duckdb pandas pyarrow pytest matplotlib reportlab
+        run: pip install duckdb pandas pyarrow pytest matplotlib reportlab
 
       - name: Testes do pipeline
         run: pytest -q
@@ -43,8 +43,9 @@ jobs:
           restore-keys: ifdata-raw-
 
       - name: Extrair do IF.data
-        # baixa as datas novas e refaz as 2 mais recentes (o BCB às vezes revisa a última)
-        run: python src/extract_ifdata.py --recentes 2
+        # baixa as datas novas do site do IF.data e refaz as 5 mais recentes
+        # (em dezembro o BCB republica os 4 trimestres anteriores)
+        run: python src/extract_ifdata.py --recentes 5
 
       - name: Montar indicadores
         # para com erro se a data-base nova estiver incompleta: o app fica como está

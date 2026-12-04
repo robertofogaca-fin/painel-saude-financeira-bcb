@@ -37,6 +37,9 @@ INDICADORES = {
     "patrimonio_liquido":                 ("Patrimônio líquido", "brl", True),
     "carteira_credito":                   ("Carteira de crédito", "brl", True),
     "lucro_12m":                          ("Lucro líquido 12 meses", "brl", True),
+    "conta_pagamento_prepaga":            ("Saldo em contas pré-pagas (clientes)", "brl", True),
+    "conta_pagamento_sobre_passivo":      ("Contas pré-pagas / Passivo exigível", "pct", True),
+    "cresc_conta_pagamento_12m":          ("Crescimento das contas pré-pagas (12m)", "pct", True),
 }
 
 
@@ -61,6 +64,12 @@ GLOSSARIO = {
     "ativo_total": "Total de ativos do conglomerado prudencial.",
     "patrimonio_liquido": "Patrimônio líquido do conglomerado prudencial.",
     "carteira_credito": "Carteira de crédito classificada (operações com risco de crédito).",
+    "conta_pagamento_prepaga": "Saldo que os clientes mantêm em contas de pagamento pré-pagas "
+                               "(COSIF 4193000009, relatório Passivo). Disponível a partir de 03/2025.",
+    "conta_pagamento_sobre_passivo": "Saldo das contas pré-pagas dividido pelo passivo exigível: "
+                                     "quanto do que a IP deve está em contas pré-pagas.",
+    "cresc_conta_pagamento_12m": "Variação do saldo em contas pré-pagas contra a mesma data-base do ano "
+                                 "anterior. Disponível a partir de 03/2026.",
     "lucro_12m": "Soma do lucro líquido dos 4 últimos trimestres. O IF.data publica o lucro acumulado "
                  "no semestre; o painel converte para trimestre antes de somar.",
 }

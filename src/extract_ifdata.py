@@ -1,36 +1,42 @@
 """
 Fase 2 · Extração do IF.data (Banco Central)
 
-Baixa, para todas as datas-base publicadas desde DATA_INICIAL (config.py):
-  - o cadastro de instituições (IfDataCadastro)
-  - os relatórios do MVP na visão de conglomerado prudencial (IfDataValores)
+Desde nov/2026 a API Olinda do IF.data devolve erro 500. A extração passou a usar
+os arquivos JSON que a própria página do IF.data usa (www3.bcb.gov.br/ifdata),
+convertidos para o mesmo formato da API (ver src/fonte_site.py). O SQL não muda.
 
-Salva tudo em Parquet, sem filtrar nada (o filtro do universo é feito na Fase 3):
+  - Datas-base no catálogo do site (hoje, 03/2025 em diante): baixadas do site.
+  - Datas-base anteriores (09/2023 a 12/2024): vêm de data/historico/, versionado no
+    repositório, com o que a API Olinda entregou quando funcionava.
+
+Salva em Parquet:
   data/raw/cadastro/cadastro_AAAAMM.parquet
   data/raw/valores/<relatorio>/valores_AAAAMM.parquet
   data/raw/manifesto_extracao.csv   (o que foi baixado e quantas linhas)
 
 Uso (na raiz do projeto, com o venv ativo):
   python src/extract_ifdata.py                 # baixa só o que ainda não existe
-  python src/extract_ifdata.py --recentes 2    # baixa de novo as 2 datas mais recentes
-                                               # (o BCB às vezes revisa a última publicação)
+  python src/extract_ifdata.py --recentes 5    # baixa de novo as 5 datas mais recentes
+                                               # (em dezembro o BCB republica os 4 trimestres anteriores)
   python src/extract_ifdata.py --force         # baixa de novo tudo
 """
 from __future__ import annotations
 
 import argparse
+import json
+import shutil
 import time
-from datetime import date, datetime
+import urllib.parse
+import urllib.request
+from datetime import datetime
 
 import pandas as pd
-from bcb import IFDATA
 
-from config import (DATA_INICIAL, ESPERA_BASE_S, RAW, RELATORIOS, TENTATIVAS, TIMEOUT_S,
-                    TIPO_INSTITUICAO)
-
-ifdata = IFDATA(timeout=TIMEOUT_S)
-EP_CAD = ifdata.get_endpoint("IfDataCadastro")
-EP_VAL = ifdata.get_endpoint("IfDataValores")
+from config import (CATALOGOS, DATA_INICIAL, ESPERA_BASE_S, HISTORICO, RAW, REF_CONGLOMERADOS,
+                    RELATORIOS, SEGMENTO_IP_SITE, SITE_IFDATA, TENTATIVAS, TIMEOUT_S, TIPO_SITE,
+                    TIPO_SITE_INDIVIDUAL)
+from fonte_site import (achar_relatorio, contas_do_relatorio, converter_cadastro,
+                        converter_valores, indexar_dados)
 
 
 # ---------------------------------------------------------------- utilidades
@@ -38,100 +44,123 @@ def log(msg: str) -> None:
     print(f"[{datetime.now():%H:%M:%S}] {msg}", flush=True)
 
 
-def com_retentativa(func, *args, **kwargs) -> pd.DataFrame:
+def com_retentativa(func, *args, **kwargs):
     """Repete a chamada em caso de falha de rede, com espera crescente."""
     for tentativa in range(1, TENTATIVAS + 1):
         try:
             return func(*args, **kwargs)
-        except KeyError:
-            # A API devolveu lista vazia e o python-bcb não achou a coluna 'Data'.
-            return pd.DataFrame()
         except Exception as erro:  # noqa: BLE001
             if tentativa == TENTATIVAS:
                 raise
             espera = ESPERA_BASE_S * tentativa
-            log(f"  falha ({type(erro).__name__}); nova tentativa em {espera}s")
+            log(f"  falha ({type(erro).__name__}: {erro}); nova tentativa em {espera}s")
             time.sleep(espera)
-    return pd.DataFrame()
+    return None
 
 
-def trimestres_candidatos(hoje: date | None = None, desde: int = DATA_INICIAL) -> list[int]:
-    """AAAAMM de mar/jun/set/dez entre `desde` e hoje, do mais recente para o mais antigo."""
-    hoje = hoje or date.today()
-    out = []
-    for ano in range(hoje.year, desde // 100 - 1, -1):
-        for mes in (12, 9, 6, 3):
-            anomes = ano * 100 + mes
-            if desde <= anomes and (ano, mes) <= (hoje.year, hoje.month):
-                out.append(anomes)
-    return out
+def baixar_json(caminho: str):
+    req = urllib.request.Request(SITE_IFDATA + caminho,
+                                 headers={"User-Agent": "painel-saude-financeira-bcb (github.com/robertofogaca-fin)"})
+    with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:
+        corpo = r.read()
+    try:
+        return json.loads(corpo)
+    except ValueError:
+        # o site responde "Erro interno" com status 200 quando o arquivo não existe
+        raise RuntimeError(f"resposta não é JSON: {corpo[:80]!r}") from None
 
 
-# ---------------------------------------------------------------- consultas
-def baixar_cadastro(anomes: int) -> pd.DataFrame:
-    return EP_CAD.query().parameters(AnoMes=anomes).collect()
+def baixar_arquivo(nome: str):
+    return baixar_json("arquivos?nomeArquivo=" + urllib.parse.quote(nome, safe="/"))
 
 
-def baixar_valores(anomes: int, relatorio: str) -> pd.DataFrame:
-    return (
-        EP_VAL.query()
-        .parameters(AnoMes=anomes, TipoInstituicao=TIPO_INSTITUICAO, Relatorio=relatorio)
-        .collect()
-    )
-
-
-# ---------------------------------------------------------------- pipeline
 def salvar(df: pd.DataFrame, caminho) -> None:
     caminho.parent.mkdir(parents=True, exist_ok=True)
     df.to_parquet(caminho, index=False)
 
 
-def extrair(force: bool, recentes: int = 0) -> pd.DataFrame:
+# ---------------------------------------------------------------- site
+def catalogo() -> dict[int, list[dict]]:
+    """{AAAAMM: arquivos} de todos os catálogos do site."""
+    out = {}
+    for nome in CATALOGOS:
+        for db in com_retentativa(baixar_json, nome):
+            out[int(db["dt"])] = db["files"]
+    return out
+
+
+def extrair_do_site(anomes: int, arquivos: list[dict]) -> dict[str, int]:
+    """Baixa uma data-base do site e grava cadastro e relatórios. Devolve linhas por arquivo."""
+    nomes = {f["f"].split("/")[-1]: f["f"] for f in arquivos}
+    cad_prud, cad_indiv = f"cadastro{anomes}_{TIPO_SITE}.json", f"cadastro{anomes}_{TIPO_SITE_INDIVIDUAL}.json"
+    for nome in (cad_prud, cad_indiv):
+        if nome not in nomes:
+            raise RuntimeError(f"{anomes}: catálogo sem {nome}")
+
+    ref = pd.read_csv(REF_CONGLOMERADOS, dtype=str)
+    cadastro = converter_cadastro(com_retentativa(baixar_arquivo, nomes[cad_prud]),
+                                  com_retentativa(baixar_arquivo, nomes[cad_indiv]),
+                                  anomes, SEGMENTO_IP_SITE, dict(zip(ref.cod_conglomerado, ref.cnpj_lider)))
+    info = {i["id"]: i for i in com_retentativa(baixar_arquivo, nomes[f"info{anomes}.json"])}
+    blocos = [com_retentativa(baixar_arquivo, caminho)
+              for curto, caminho in sorted(nomes.items()) if curto.startswith(f"dados{anomes}_")]
+    valores = indexar_dados(blocos)
+
+    linhas = {"cadastro": len(cadastro)}
+    tabelas = {}
+    for apelido, nome_rel in RELATORIOS.items():
+        contas = contas_do_relatorio(achar_relatorio(arquivos, nome_rel, TIPO_SITE), info)
+        df = converter_valores(valores, contas, anomes)
+        if df.empty:
+            raise RuntimeError(f"{anomes}: relatório {nome_rel} sem valores")
+        tabelas[apelido] = df
+        linhas[apelido] = len(df)
+
+    # grava só no fim, para nunca deixar uma data-base pela metade
+    salvar(cadastro, RAW / "cadastro" / f"cadastro_{anomes}.parquet")
+    for apelido, df in tabelas.items():
+        salvar(df, RAW / "valores" / apelido / f"valores_{anomes}.parquet")
+    return linhas
+
+
+# ---------------------------------------------------------------- histórico
+def copiar_historico(datas_site: set[int]) -> list[dict]:
+    """Datas anteriores ao catálogo do site vêm de data/historico/ (versionado)."""
     manifesto = []
-    publicados = 0
+    for arq in sorted((HISTORICO / "cadastro").glob("cadastro_*.parquet")):
+        anomes = int(arq.stem.split("_")[1])
+        if anomes < DATA_INICIAL or anomes in datas_site:
+            continue
+        for origem in [arq, *sorted(HISTORICO.glob(f"valores/*/valores_{anomes}.parquet"))]:
+            destino = RAW / origem.relative_to(HISTORICO)
+            destino.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(origem, destino)
+            manifesto.append({"anomes": anomes, "arquivo": origem.parent.name if origem != arq else "cadastro",
+                              "linhas": len(pd.read_parquet(origem)), "fonte": "historico"})
+    return manifesto
 
-    for anomes in trimestres_candidatos():
-        # as `recentes` datas publicadas mais novas são sempre baixadas de novo
-        refazer = force or publicados < recentes
 
-        # 1) Cadastro: também serve para saber se a data-base já foi publicada
-        arq_cad = RAW / "cadastro" / f"cadastro_{anomes}.parquet"
-        if arq_cad.exists() and not refazer:
-            n_cad = len(pd.read_parquet(arq_cad))
-            log(f"{anomes} cadastro já existe ({n_cad} linhas)")
-        else:
-            cad = com_retentativa(baixar_cadastro, anomes)
-            n_cad = len(cad)
-            if n_cad == 0:
-                log(f"{anomes} ainda não publicado, pulando")
-                continue
-            # desde dez/2026 a API não devolve as linhas de conglomerado (Td = 'C');
-            # o SQL usa data/ref/ para o nome e o segmento (ver sql/02_universo.sql)
-            if "Td" in cad and not (cad["Td"] == "C").any():
-                log(f"{anomes} cadastro sem linhas de conglomerado: nomes vêm de data/ref/")
-            salvar(cad, arq_cad)
-            log(f"{anomes} cadastro salvo ({n_cad} linhas)")
+# ---------------------------------------------------------------- pipeline
+def extrair(force: bool, recentes: int = 0) -> pd.DataFrame:
+    cat = catalogo()
+    datas = sorted((d for d in cat if d >= DATA_INICIAL), reverse=True)
+    log(f"catálogo do site: {len(datas)} datas-base ({datas[-1]} a {datas[0]})" if datas
+        else "catálogo do site vazio")
 
-        publicados += 1
-        manifesto.append({"anomes": anomes, "arquivo": "cadastro", "linhas": n_cad})
+    manifesto = copiar_historico(set(datas))
+    for pos, anomes in enumerate(datas):
+        refazer = force or pos < recentes
+        existe = (RAW / "cadastro" / f"cadastro_{anomes}.parquet").exists() and all(
+            (RAW / "valores" / a / f"valores_{anomes}.parquet").exists() for a in RELATORIOS)
+        if existe and not refazer:
+            log(f"{anomes} já existe")
+            continue
+        log(f"{anomes} baixando do site")
+        linhas = extrair_do_site(anomes, cat[anomes])
+        log(f"{anomes} salvo: " + ", ".join(f"{k} {v}" for k, v in linhas.items()))
+        manifesto += [{"anomes": anomes, "arquivo": k, "linhas": v, "fonte": "site"} for k, v in linhas.items()]
 
-        # 2) Valores de cada relatório do MVP
-        for num, nome in RELATORIOS.items():
-            arq = RAW / "valores" / nome / f"valores_{anomes}.parquet"
-            if arq.exists() and not refazer:
-                n = len(pd.read_parquet(arq))
-                log(f"{anomes} {nome} já existe ({n} linhas)")
-            else:
-                df = com_retentativa(baixar_valores, anomes, num)
-                n = len(df)
-                if n == 0:
-                    log(f"{anomes} {nome}: AVISO, relatório vazio")
-                else:
-                    salvar(df, arq)
-                    log(f"{anomes} {nome} salvo ({n} linhas)")
-            manifesto.append({"anomes": anomes, "arquivo": nome, "linhas": n})
-
-    man = pd.DataFrame(manifesto)
+    man = pd.DataFrame(manifesto, columns=["anomes", "arquivo", "linhas", "fonte"])
     man["extraido_em"] = datetime.now().isoformat(timespec="seconds")
     RAW.mkdir(parents=True, exist_ok=True)
     man.to_csv(RAW / "manifesto_extracao.csv", index=False, encoding="utf-8-sig")
@@ -145,13 +174,12 @@ def main() -> None:
                         help="baixa de novo as N datas-base publicadas mais recentes")
     args = parser.parse_args()
 
-    log(f"Início: datas-base desde {DATA_INICIAL}, TipoInstituicao={TIPO_INSTITUICAO}, "
-        f"relatórios={list(RELATORIOS.values())}")
+    log(f"Início: datas-base desde {DATA_INICIAL}, relatórios={list(RELATORIOS)}")
     man = extrair(args.force, args.recentes)
-
-    resumo = man.pivot(index="anomes", columns="arquivo", values="linhas").sort_index(ascending=False)
-    print("\nResumo da extração (linhas por arquivo):")
-    print(resumo.to_string())
+    if not man.empty:
+        print("\nResumo da extração (linhas por arquivo):")
+        print(man.pivot_table(index="anomes", columns="arquivo", values="linhas", aggfunc="sum")
+              .sort_index(ascending=False).to_string())
     log(f"Fim. Manifesto em {RAW / 'manifesto_extracao.csv'}")
 
 

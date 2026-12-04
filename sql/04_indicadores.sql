@@ -15,6 +15,7 @@ WITH base AS (
         lag(ativo_total, 4)        OVER wc AS ativo_total_a1,
         lag(patrimonio_liquido, 4) OVER wc AS pl_a1,
         lag(carteira_credito, 4)   OVER wc AS carteira_a1,
+        lag(conta_pagamento_prepaga, 4) OVER wc AS conta_pagamento_a1,
         lag(ativo_total, 1)        OVER wc AS ativo_total_t1,
         lag(anomes, 4)             OVER wc AS anomes_a1,
         lag(indice_basileia, 1)    OVER wc AS basileia_t1,
@@ -55,7 +56,14 @@ SELECT
     (n_trim_lucro = 4 AND lucro_12m < 0)                                             AS alerta_prejuizo_12m,
     -- Basileia acima de 100% costuma vir de RWA muito pequeno (IP com pouco risco
     -- de crédito): o número é verdadeiro, mas não é comparável com os demais
-    (indice_basileia > 1)                                                            AS basileia_nao_comparavel
+    (indice_basileia > 1)                                                            AS basileia_nao_comparavel,
+    -- saldo de contas pré-pagas: saldo em conta de pagamento pré-paga (Res. BCB 80/2021).
+    -- Só existe a partir de 03/2025. A cobertura por títulos públicos e recursos no BCB
+    -- não é calculada: o relatório de Ativo do IF.data não separa essas contas.
+    conta_pagamento_prepaga,
+    conta_pagamento_prepaga / nullif(passivo_exigivel, 0)                            AS conta_pagamento_sobre_passivo,
+    CASE WHEN anomes_a1 = anomes - 100
+         THEN conta_pagamento_prepaga / nullif(conta_pagamento_a1, 0) - 1 END         AS cresc_conta_pagamento_12m
 FROM base
 WHERE ativo_total IS NOT NULL;  -- conglomerados recém-autorizados ainda sem balanço publicado
 
@@ -71,7 +79,10 @@ SELECT
     median(roa_12m)                                  AS mediana_roa_12m,
     median(pl_sobre_ativo)                           AS mediana_pl_sobre_ativo,
     median(custo_operacional_sobre_ativo_12m)        AS mediana_custo_operacional,
-    sum(CASE WHEN alerta_prejuizo_12m THEN 1 ELSE 0 END) AS n_com_prejuizo_12m
+    sum(CASE WHEN alerta_prejuizo_12m THEN 1 ELSE 0 END) AS n_com_prejuizo_12m,
+    sum(conta_pagamento_prepaga)                     AS conta_pagamento_segmento,
+    count(*) FILTER (WHERE conta_pagamento_prepaga > 0) AS n_com_conta_pagamento,
+    max(conta_pagamento_prepaga) / nullif(sum(conta_pagamento_prepaga), 0) AS participacao_maior_conta_pagamento
 FROM mart_indicadores
 GROUP BY 1, 2
 ORDER BY 1;

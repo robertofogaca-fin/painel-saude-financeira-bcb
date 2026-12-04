@@ -28,6 +28,9 @@ largo AS (
           max(saldo) FILTER (WHERE relatorio = 'resumo' AND nome_coluna LIKE 'Passivo Circulante e Exigível%')
         )                                                                                       AS passivo_exigivel,
         max(saldo) FILTER (WHERE relatorio = 'resumo' AND nome_coluna = 'Lucro Líquido')       AS lucro_liquido_acum_sem,
+        -- Passivo (relatório baixado a partir de 03/2025, quando o IF.data passou a vir do site)
+        -- Conta de Pagamento Pré-Paga (COSIF 4193000009): saldo que os clientes mantêm na IP
+        max(saldo) FILTER (WHERE relatorio = 'passivo' AND nome_coluna = 'Conta de Pagamento Pré-Paga') AS conta_pagamento_prepaga,
         -- Capital
         max(saldo) FILTER (WHERE relatorio = 'capital' AND nome_coluna = 'Índice de Basileia')          AS indice_basileia,
         max(saldo) FILTER (WHERE relatorio = 'capital' AND nome_coluna = 'Índice de Capital Principal') AS indice_capital_principal,

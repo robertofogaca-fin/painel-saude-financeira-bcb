@@ -61,6 +61,38 @@ with col_b:
     )
     st.caption("Use o menu lateral para comparar instituições, ver o ranking ou abrir a ficha de cada uma.")
 
+st.subheader("Saldo de contas pré-pagas")
+st.caption("Saldo que os clientes mantêm nas contas de pagamento pré-pagas das IPs (conta COSIF "
+           "4193000009, no Passivo). Pela Resolução BCB 80/2021, esse saldo precisa estar aplicado "
+           "em títulos públicos federais ou depositado no Banco Central.")
+if "conta_pagamento_prepaga" in d and d["conta_pagamento_prepaga"].notna().any():
+    cp = d[d["conta_pagamento_prepaga"] > 0]
+    total_cp = cp["conta_pagamento_prepaga"].sum()
+    m1, m2, m3 = st.columns(3)
+    m1.metric("Saldo em contas pré-pagas", fmt_brl(total_cp))
+    m2.metric("IPs com saldo em contas pré-pagas", f"{len(cp)} de {len(d)}")
+    m3.metric("Participação da maior", fmt_pct(cp["conta_pagamento_prepaga"].max() / total_cp))
+    g1, g2 = st.columns(2)
+    with g1:
+        top_cp = cp.nlargest(10, "conta_pagamento_prepaga").sort_values("conta_pagamento_prepaga")
+        fig = px.bar(top_cp.assign(bi=top_cp["conta_pagamento_prepaga"] / 1e9), x="bi", y="nome",
+                     orientation="h", color_discrete_sequence=[LARANJA],
+                     labels={"bi": "Saldo em contas pré-pagas (R$ bilhões)", "nome": ""})
+        st.plotly_chart(estilo_grafico(fig), width="stretch")
+    with g2:
+        ev = seg.dropna(subset=["conta_pagamento_segmento"]).sort_values("anomes")
+        fig = go.Figure()
+        fig.add_bar(x=ev.data_base, y=ev.conta_pagamento_segmento / 1e9, marker_color=LARANJA,
+                    name="Saldo em contas pré-pagas")
+        fig.update_yaxes(title_text="R$ bilhões")
+        fig.update_xaxes(tickvals=ev.data_base, ticktext=ev.data_base.dt.strftime("%m/%Y"))
+        st.plotly_chart(estilo_grafico(fig), width="stretch")
+    st.caption("O painel não calcula se esse saldo está coberto por títulos públicos e recursos no "
+               "Banco Central: o relatório de Ativo do IF.data não separa essas contas, e uma "
+               "aproximação daria resultados enganosos.")
+else:
+    st.info("Disponível a partir da data-base 03/2025.")
+
 st.subheader("Alertas ao longo do tempo")
 ALERTAS = {"alerta_prejuizo_12m": ("Prejuízo em 12 meses", LARANJA),
            "alerta_basileia_3_quedas": ("Basileia em queda por 3 trimestres", PRETO),
