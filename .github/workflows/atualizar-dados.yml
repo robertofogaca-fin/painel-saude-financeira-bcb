@@ -47,6 +47,11 @@ jobs:
         # (em dezembro o BCB republica os 4 trimestres anteriores)
         run: python src/extract_ifdata.py --recentes 5
 
+      - name: Extrair balancetes COSIF
+        # balancete individual das IPs, para a cobertura do saldo de contas pré-pagas.
+        # Refaz as 2 datas mais recentes (o BCB pode republicar se a IP substituir o documento)
+        run: python src/extract_cosif.py --recentes 2
+
       - name: Montar indicadores
         # para com erro se a data-base nova estiver incompleta: o app fica como está
         run: python src/load_duckdb.py

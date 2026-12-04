@@ -32,9 +32,10 @@ A série começa em 09/2023 e ganha um trimestre a cada nova publicação do IF.
 ## Arquitetura
 
 ```
-Site do IF.data (BCB) + data/historico/
-   │  src/extract_ifdata.py   cadastro + Resumo, DRE, Capital, Ativo e Passivo (desde 09/2023)
-   ▼
+Site do IF.data (BCB) + data/historico/        Balancetes COSIF do BCB (arquivo Sociedades)
+   │  src/extract_ifdata.py   cadastro + Resumo,      │  src/extract_cosif.py   contas da cobertura
+   │  DRE, Capital, Ativo e Passivo (desde 09/2023)   │  do saldo pré-pago, por IP (desde 09/2023)
+   ▼                                                  ▼
 data/raw/*.parquet
    │  src/load_duckdb.py      executa sql/01 → sql/04 e roda checagens de qualidade
    ▼
@@ -46,9 +47,9 @@ data/warehouse.duckdb  ──►  data/app/*.parquet  ──►  app/ (Streamlit
 O workflow [`atualizar-dados`](.github/workflows/atualizar-dados.yml) roda às segundas e quintas (a quinta é uma segunda chance se o site do BCB estiver fora do ar) e também pode ser disparado à mão em **Actions → atualizar-dados → Run workflow**:
 
 1. roda os testes;
-2. baixa do IF.data as datas-base novas e baixa de novo as 5 mais recentes, porque em dezembro o BCB republica os 4 trimestres anteriores;
+2. baixa do IF.data as datas-base novas e baixa de novo as 5 mais recentes, porque em dezembro o BCB republica os 4 trimestres anteriores; depois, baixa os balancetes COSIF das IPs (as datas novas e as 2 mais recentes);
 3. recalcula os indicadores no DuckDB;
-4. aplica as travas de qualidade (decisão 8): se a publicação do BCB estiver incompleta, o workflow para sem tocar no app;
+4. aplica as travas de qualidade (decisão 9): se a publicação do BCB estiver incompleta, o workflow para sem tocar no app;
 5. se algum dado mudou (comparação por conteúdo, não por arquivo), gera o relatório em PDF e faz commit de `data/app/` e `relatorios/`; o Streamlit Cloud republica o app;
 6. deixa a página do site (`painel.html`) para baixar nos artefatos da execução;
 7. se for uma **data-base nova** (e não só uma revisão), abre uma issue no repositório com os destaques do trimestre e uma lista do que falta fazer (conferir o relatório, atualizar o site, post).
@@ -72,6 +73,7 @@ Estas escolhas são o coração do projeto: sem elas os números estariam errado
 7. **Mudança no cadastro do IF.data (dez/2026).** A API deixou de devolver as linhas dos conglomerados (`Td = 'C'`). A regra do universo passou a usar só a linha da própria IP, e o nome do conglomerado vem de [`data/ref/conglomerados_prudenciais.csv`](data/ref/conglomerados_prudenciais.csv). O resultado é idêntico ao anterior nos trimestres já publicados.
 8. **Fonte: do OData para os arquivos do site (dez/2026).** A API Olinda (OData) do IF.data passou a devolver erro 500 em nov/2026. A extração agora lê os mesmos arquivos JSON que a página oficial do IF.data usa e os converte para o formato da API ([`src/fonte_site.py`](src/fonte_site.py)), então o SQL não mudou. Conferido em 06/2026: contas, nomes de colunas e saldos idênticos. O catálogo do site começa em 03/2025; as datas de 09/2023 a 12/2024 vêm de [`data/historico/`](data/historico/LEIA-ME.md), com o que a API entregou quando funcionava. O site não informa qual IP lidera cada conglomerado: vale o líder já conhecido, senão a única IP do conglomerado, senão a maior.
 9. **Trava antes de publicar.** A carga para com erro, sem mexer em `data/app/`, se a data-base nova vier com menos de 90% dos conglomerados da anterior, sem Índice de Basileia, ou se o app fosse perder alguma data-base que já mostra.
+10. **Cobertura do saldo pré-pago como faixa (dez/2026).** Vem do balancete COSIF individual (documento 4010) da IP líder, no arquivo *Sociedades* da página de Balancetes do BCB ([`src/fonte_cosif.py`](src/fonte_cosif.py)), e não do IF.data, que não separa essas contas. A Res. BCB 80/2021 aceita mais caminhos do que as contas "carimbadas": a Conta PI (IN BCB 317/2022) e compromissadas com títulos públicos. Como o balancete não separa o que delas está vinculado ao saldo dos clientes, o painel mostra uma **faixa**: mínima = depósito de moeda eletrônica no BCB (1.4.2.02.00) + títulos vinculados (1.3.6.25.00); máxima = soma a Conta PI (1.4.2.06.00) e as compromissadas (1.2.1.10.00). O alerta só aparece quando nem a máxima chega a 95%: a folga de 5 pontos absorve o descompasso entre o saldo do último dia do mês e a alocação dos recursos (em 06/2026, a 99Pay ficava com 99,5%). É uma leitura do balancete, não uma verificação de cumprimento da norma. Conferido à mão em 06/2026 com os balancetes completos de Nu Pagamentos, Dock e Getnet. A série começa em 03/2025: até 12/2024 o arquivo vem no COSIF antigo, com contas só até o nível 3, sem a CCME e os títulos vinculados separados. A cobertura é a da IP líder: em conglomerados em que a conta pré-paga fica em outra empresa (SumUp e Credsystem, nas suas SCFI e SCD), ela não é calculada.
 
 ## Indicadores
 
@@ -85,12 +87,13 @@ Estas escolhas são o coração do projeto: sem elas os números estariam errado
 | Crescimento 12m | Ativo e carteira de crédito contra a mesma data do ano anterior |
 | Alertas | PL negativo · Basileia em queda por 3 trimestres · prejuízo em 12 meses |
 | Saldo de contas pré-pagas | Saldo em conta de pagamento pré-paga (COSIF 4193000009) e sua participação no passivo exigível; a partir de 03/2025 |
+| Cobertura do saldo pré-pago | Faixa: (CCME + títulos vinculados) / saldo pré-pago, até (CCME + títulos vinculados + Conta PI + compromissadas) / saldo pré-pago, no balancete COSIF da IP líder (decisão 10) |
 
-**Sobre o saldo de contas pré-pagas:** pela Resolução BCB 80/2021, o saldo das contas de pagamento precisa estar aplicado em títulos públicos federais ou depositado no Banco Central. O painel mostra o saldo, mas **não calcula essa cobertura**: o relatório de Ativo do IF.data não separa os títulos públicos dos demais títulos, e os recursos no BCB ficam misturados em "Outros Ativos Realizáveis". Uma aproximação daria resultados enganosos. A medida exata exige os balancetes COSIF.
+**Sobre o saldo de contas pré-pagas:** pela Resolução BCB 80/2021, o saldo das contas de pagamento precisa estar depositado no Banco Central ou aplicado em títulos públicos federais. O relatório de Ativo do IF.data não separa essas contas, por isso a cobertura vem dos balancetes COSIF (decisão 10). O saldo do IF.data é o do conglomerado; o da cobertura é o da IP líder, e os dois podem diferir.
 
 ## O que o app oferece
 
-- **Home:** números do segmento, evolução das medianas, 10 maiores, concentração, saldo de contas pré-pagas, evolução dos alertas ao longo do tempo e quem entrou ou saiu da lista de prejuízo em 12 meses.
+- **Home:** números do segmento, evolução das medianas, 10 maiores, concentração, saldo de contas pré-pagas e a faixa de cobertura desse saldo, evolução dos alertas ao longo do tempo e quem entrou ou saiu da lista de prejuízo em 12 meses.
 - **Comparativo:** até 5 instituições contra a mediana do segmento.
 - **Ranking:** ordena por qualquer indicador, com filtro de porte.
 - **Ficha da instituição:** histórico completo e alertas.
@@ -112,6 +115,7 @@ python -m venv .venv
 pip install -r requirements.txt
 
 python src/extract_ifdata.py        # baixa as datas-base desde 09/2023 (~5 min na primeira vez)
+python src/extract_cosif.py         # balancetes COSIF das IPs, para a cobertura (~1 min)
 python src/load_duckdb.py           # monta o DuckDB e exporta os dados do app
 streamlit run app/Home.py           # abre o painel
 python src/gerar_relatorio.py       # relatório trimestral em PDF (relatorios/)

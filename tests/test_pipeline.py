@@ -6,12 +6,17 @@ Cenário:
   - IP_B está dentro de um conglomerado de banco (CP_X) -> fica de fora
   - Lucro acumulado no semestre: mar=10, jun=25, set=12, dez=30, mar=11
     -> trimestres: 10, 15, 12, 18, 11
+  - Balancete COSIF da IP_A (cobertura do saldo pré-pago) só em 12/2024 e 03/2025
 """
+import sys
 from pathlib import Path
 
 import duckdb
 import pandas as pd
 import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from fonte_cosif import sql_fonte  # noqa: E402
 
 SQL_DIR = Path(__file__).resolve().parents[1] / "sql"
 TRIMESTRES = [202403, 202406, 202409, 202412, 202503]
@@ -56,8 +61,29 @@ REF_CSV = ("cod_conglomerado,nome_conglomerado,segmento_prudencial,tcb,cnpj_lide
            "CP_A,A IP REF - PRUDENCIAL,S5,N4,IP_A,202503\n")
 
 
-def _montar(tmp_path_factory, com_linhas_conglomerado=True):
+# Balancete COSIF da IP_A: (conta, saldo). IP_B não é líder e não deve entrar.
+COSIF = {
+    # 12/2024: só 50 na CCME e 10 na Conta PI para 100 de saldo -> 50% a 60%, com alerta
+    202412: [("4193000009", 100), ("1420200001", 50), ("1420600003", 10)],
+    # 03/2025: 90 + 5 nas contas da norma e mais 2 na Conta PI -> 95% a 97%: abaixo de 100%,
+    # mas dentro da folga de 5 pontos, sem alerta
+    202503: [("4193000009", 100), ("1420200001", 90), ("1362500003", 5), ("1420600003", 2)],
+}
+
+
+def _cosif(raw):
+    pasta = raw / "cosif"
+    pasta.mkdir()
+    for am, contas in COSIF.items():
+        linhas = [(am, cnpj, c, float(v)) for cnpj in ("IP_A", "IP_B") for c, v in contas]
+        pd.DataFrame(linhas, columns=["anomes", "cnpj", "conta", "saldo"]).to_parquet(
+            pasta / f"cosif_{am}.parquet")
+
+
+def _montar(tmp_path_factory, com_linhas_conglomerado=True, com_cosif=True):
     raw = tmp_path_factory.mktemp("raw")
+    if com_cosif:
+        _cosif(raw)
     ref = raw / "ref.csv"
     ref.write_text(REF_CSV, encoding="utf-8")
     for i, am in enumerate(TRIMESTRES):
@@ -73,6 +99,7 @@ def _montar(tmp_path_factory, com_linhas_conglomerado=True):
     c = duckdb.connect()
     for arq in sorted(SQL_DIR.glob("*.sql")):
         sql = arq.read_text(encoding="utf-8").replace("{raw}", raw.as_posix())
+        sql = sql.replace("{cosif}", sql_fonte(raw))
         c.execute(sql.replace("{ref}", ref.as_posix())).fetchall()
     return c
 
@@ -135,3 +162,31 @@ def test_cadastro_sem_linhas_de_conglomerado_usa_referencia(tmp_path_factory):
                "FROM dim_conglomerado_ip")
     assert d.values.tolist() == [["CP_A", "A IP REF - PRUDENCIAL", "S5"]]
     assert len(_df(c, "SELECT * FROM mart_indicadores")) == len(TRIMESTRES)
+
+
+def test_cobertura_faixa_e_alerta(con):
+    r = _df(con, "SELECT anomes, prepago_ip, cobertura_min, cobertura_max, alerta_cobertura "
+                 "FROM mart_indicadores ORDER BY anomes").set_index("anomes")
+    assert r.loc[202503, "cobertura_min"] == pytest.approx(0.95)
+    assert r.loc[202503, "cobertura_max"] == pytest.approx(0.97)
+    assert not r.loc[202503, "alerta_cobertura"]
+    assert r.loc[202412, "cobertura_min"] == pytest.approx(0.50)
+    assert r.loc[202412, "cobertura_max"] == pytest.approx(0.60)
+    assert r.loc[202412, "alerta_cobertura"]
+    assert r.loc[202403, ["prepago_ip", "cobertura_min", "alerta_cobertura"]].isna().all()
+
+
+def test_cobertura_no_segmento(con):
+    s = _df(con, "SELECT anomes, n_com_prepago_ip, n_cobertura_min_ok, n_alerta_cobertura "
+                 "FROM mart_segmento ORDER BY anomes").set_index("anomes")
+    assert s.loc[202412].tolist() == [1, 0, 1]
+    assert s.loc[202503].tolist() == [1, 0, 0]
+    assert s.loc[202403].tolist() == [0, 0, 0]
+
+
+def test_sem_balancetes_cosif_o_painel_funciona(tmp_path_factory):
+    # antes da primeira extração dos balancetes, a cobertura fica nula e o resto não muda
+    c = _montar(tmp_path_factory, com_cosif=False)
+    r = _df(c, "SELECT * FROM mart_indicadores")
+    assert len(r) == len(TRIMESTRES)
+    assert r["cobertura_min"].isna().all() and r["alerta_cobertura"].isna().all()

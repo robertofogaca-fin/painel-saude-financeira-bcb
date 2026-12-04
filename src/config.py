@@ -38,6 +38,26 @@ RELATORIOS = {
     "passivo": "Passivo",
 }
 
+# Balancetes COSIF (documento 4010, individual), para a cobertura do saldo de contas
+# pré-pagas. Vêm do arquivo "Sociedades" da página Balancetes e Balanços Patrimoniais
+# do BCB, que traz o balancete de cada IP. A lista de arquivos sai da API do site do BCB.
+SITE_BCB = "https://www.bcb.gov.br"
+LISTA_BALANCETES = ("/api/servico/sitebcb/Documentos/byListGuid?tronco=estabilidadefinanceira"
+                    "&guidLista=a11917e4-c729-4259-bd4e-0266827b6acd"
+                    "&ordem=DataDocumento%20desc&pasta=/Sociedades")
+# Primeira data-base com cobertura: até 12/2024 o arquivo vem no COSIF antigo (códigos de
+# 8 dígitos, contas só até o nível 3), sem a CCME e os títulos vinculados separados.
+INICIO_COBERTURA = 202503
+# Contas usadas (código COSIF de 10 dígitos -> apelido). Ver a decisão 10 do README.
+CONTAS_COSIF = {
+    "4193000009": "prepago",          # 4.1.9.30.00-9 Conta de pagamento pré-paga (passivo)
+    "3096600002": "prepago_str",      # 3.0.9.66.00-2 Conta pré-paga no fechamento do STR (controle)
+    "1420200001": "ccme",             # 1.4.2.02.00-1 BCB - depósitos de moeda eletrônica
+    "1362500003": "titulos_vinculados",  # 1.3.6.25.00-3 Títulos vinculados a saldos em conta pré-paga
+    "1420600003": "conta_pi",         # 1.4.2.06.00-3 BCB - conta de pagamento instantâneo
+    "1211000001": "compromissadas",   # 1.2.1.10.00-1 Revendas a liquidar - posição bancada
+}
+
 # Rede: os servidores do BCB costumam ficar fora do ar por alguns minutos
 TIMEOUT_S = 180
 TENTATIVAS = 5

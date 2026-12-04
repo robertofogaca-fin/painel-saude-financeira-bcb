@@ -37,6 +37,11 @@ def _limpo(v):
     return round(v, 6) if isinstance(v, float) else v
 
 
+def _sim(v) -> bool:
+    """Verdadeiro só para True (nulo, ausente ou False -> False)."""
+    return False if v is None or pd.isna(v) else bool(v)
+
+
 def _rotulo(anomes: int) -> str:
     return f"{anomes % 100:02d}/{anomes // 100}"
 
@@ -86,9 +91,13 @@ def montar_dados() -> dict:
         "cresc": _limpo(r.cresc_ativo_12m),
         "lucro": _limpo(r.lucro_12m),
         "conta": _limpo(getattr(r, "conta_pagamento_prepaga", None)),
+        "cob_min": _limpo(getattr(r, "cobertura_min", None)),
+        "cob_max": _limpo(getattr(r, "cobertura_max", None)),
         "alertas": [txt for col, txt in (("alerta_prejuizo_12m", "Prejuízo 12m"),
                                          ("alerta_basileia_3_quedas", "Basileia em queda"),
-                                         ("alerta_pl_negativo", "PL negativo")) if getattr(r, col)],
+                                         ("alerta_pl_negativo", "PL negativo"),
+                                         ("alerta_cobertura", "Cobertura abaixo de 95%"))
+                    if _sim(getattr(r, col, False))],
     } for r in ult.itertuples()]
 
     return {"meta": {**meta, "ultima": _rotulo(meta["ultima_data_base"]),
@@ -193,7 +202,7 @@ table.ips tr:last-child td{border-bottom:0}
 <div class="barra-tabela"><input id="busca" type="search" placeholder="Buscar instituição" aria-label="Buscar instituição"><button class="btn small outline" id="mais" type="button">Mostrar todas</button></div>
 <div class="tabela-wrap"><table class="ips"><thead><tr>
 <th data-k="nome">Instituição</th><th data-k="seg">Segmento</th><th data-k="ativo">Ativo</th><th data-k="pl">Patrimônio líquido</th>
-<th data-k="basileia">Basileia</th><th data-k="roe">ROE 12m</th><th data-k="cresc">Cresc. ativo 12m</th><th data-k="lucro">Lucro 12m</th><th data-k="conta">Contas pré-pagas</th>
+<th data-k="basileia">Basileia</th><th data-k="roe">ROE 12m</th><th data-k="cresc">Cresc. ativo 12m</th><th data-k="lucro">Lucro 12m</th><th data-k="conta">Contas pré-pagas</th><th data-k="cob_min">Cobertura (mín.–máx.)</th>
 </tr></thead><tbody id="linhas"></tbody></table></div>
 </div></section>
 
@@ -204,11 +213,12 @@ table.ips tr:last-child td{border-bottom:0}
 <p><b>Universo.</b> Só entram as instituições de pagamento autorizadas, ativas e que lideram o próprio conglomerado prudencial. As que fazem parte de grupos bancários ficam de fora, porque o Índice de Basileia delas é o do banco.</p>
 <p><b>Lucro.</b> O IF.data publica o lucro acumulado no semestre. O painel converte para trimestre antes de somar os 12 meses, senão o ROE sairia errado.</p>
 <p><b>Medianas.</b> Os comparativos usam mediana, e não média, para que instituições muito pequenas ou com Basileia não comparável não distorçam o segmento.</p>
-<p><b>Saldo de contas pré-pagas.</b> Saldo que os clientes mantêm em contas de pagamento pré-pagas (conta COSIF 4193000009, no Passivo). Pela Resolução BCB 80/2021, esse saldo precisa estar em títulos públicos federais ou depositado no Banco Central. O painel não calcula essa cobertura: o relatório de Ativo do IF.data não separa essas contas.</p>
+<p><b>Saldo de contas pré-pagas.</b> Saldo que os clientes mantêm em contas de pagamento pré-pagas (conta COSIF 4193000009, no Passivo). Pela Resolução BCB 80/2021, esse saldo precisa estar depositado no Banco Central ou aplicado em títulos públicos federais.</p>
+<p><b>Cobertura do saldo pré-pago.</b> Vem do balancete COSIF individual da IP líder, publicado pelo Banco Central. A cobertura mínima usa só as contas específicas da norma (depósito de moeda eletrônica no BCB e títulos vinculados). A máxima soma a Conta PI e as compromissadas, que a norma também admite, mas que o balancete não separa do restante da liquidez da IP. O alerta aparece só quando nem a leitura máxima chega a 95%: a folga absorve o descompasso entre o saldo do último dia do mês e a alocação dos recursos. É uma leitura do balancete, e não uma verificação de cumprimento da norma.</p>
 <p><b>Atualização.</b> Uma rotina automática busca novas publicações do IF.data toda semana e só atualiza os dados depois de checagens de qualidade.</p>
 </div>
 <p class="note" id="rodape"></p>
-<p class="note">Fonte: Banco Central do Brasil, IF.data (dados abertos, licença ODbL). Painel educacional, com dados públicos. Não é recomendação de investimento nem avaliação de risco de nenhuma instituição.</p>
+<p class="note">Fonte: Banco Central do Brasil, IF.data e balancetes COSIF (dados abertos, licença ODbL). Painel educacional, com dados públicos. Não é recomendação de investimento nem avaliação de risco de nenhuma instituição.</p>
 </div></section>
 
 <footer><div class="wrap">© 2026 Roberto Fogaça · <a href="artigos.html">Artigos</a> · <a href="materiais.html">Materiais</a></div></footer>
@@ -294,7 +304,8 @@ function linhas() {
     <td>${t.nome}${t.alertas.map(a => `<span class="alerta">${a}</span>`).join('')}</td><td>${t.seg ?? '–'}</td>
     <td>${brl(t.ativo)}</td><td>${brl(t.pl)}</td>
     <td>${t.nc ? '<span class="nc">não comparável</span>' : pct(t.basileia)}</td>
-    <td>${pct(t.roe)}</td><td>${pct(t.cresc)}</td><td>${brl(t.lucro)}</td><td>${brl(t.conta)}</td></tr>`).join('');
+    <td>${pct(t.roe)}</td><td>${pct(t.cresc)}</td><td>${brl(t.lucro)}</td><td>${brl(t.conta)}</td>
+    <td>${t.cob_min == null ? '–' : pct(t.cob_min) + ' – ' + (t.cob_max > 2 ? 'acima de 200%' : pct(t.cob_max))}</td></tr>`).join('');
   const bt = document.getElementById('mais');
   bt.style.display = q ? 'none' : '';
   bt.textContent = todas ? 'Mostrar só as 20 maiores' : `Mostrar todas (${n})`;

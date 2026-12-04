@@ -201,6 +201,16 @@ def destaques(a: dict, t: dict | None, y: dict | None, ind: pd.DataFrame) -> lis
         r = d.nlargest(1, "cresc_ativo_12m").iloc[0]
         out.append(f"Entre os conglomerados com mais de R$ 1 bi em ativos, o maior crescimento em "
                    f"12 meses foi de <b>{r.nome}</b> ({var_pct(1 + r.cresc_ativo_12m, 1)}).")
+
+    # cobertura do saldo pré-pago (balancete COSIF da IP líder), quando já calculada
+    if "cobertura_min" in ind:
+        c = ind[(ind.anomes == a["anomes"]) & (ind["prepago_ip"] > 0)]
+        if not c.empty:
+            ok = int((c["cobertura_min"] >= 1).sum())
+            baixo = int(c["alerta_cobertura"].astype("boolean").fillna(False).sum())
+            out.append(f"Das <b>{len(c)}</b> IPs líderes com saldo em conta pré-paga, {ok} têm "
+                       f"cobertura de 100% ou mais só nas contas específicas da Res. BCB 80 e "
+                       f"<b>{baixo}</b> ficam abaixo de 95% mesmo somando Conta PI e compromissadas.")
     return out
 
 

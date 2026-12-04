@@ -2,9 +2,10 @@
 Fase 3 · Carga no DuckDB e cálculo dos indicadores
 
 Executa, em ordem, os arquivos da pasta sql/ e cria data/warehouse.duckdb com:
-  stg_cadastro, stg_valores            (staging)
+  stg_cadastro, stg_valores, stg_cosif (staging)
   dim_conglomerado_ip                  (universo: conglomerados liderados por IP)
   fct_conglomerado_trimestre           (fatos por trimestre, lucro já trimestralizado)
+  fct_cobertura_ip                     (cobertura do saldo pré-pago, balancete COSIF da IP)
   mart_indicadores, mart_segmento      (o que o app vai usar)
 
 Depois roda checagens de qualidade, mostra um resumo e exporta para data/app/
@@ -26,6 +27,7 @@ import duckdb
 import pandas as pd
 
 from config import APP_DATA, MIN_COBERTURA_ULTIMA_DATA, RAW, REF_CONGLOMERADOS, ROOT, WAREHOUSE
+from fonte_cosif import sql_fonte as sql_fonte_cosif
 from qualidade import (DadosIncompletos, mesmos_dados, validar_contra_publicado,
                        validar_ultima_data)
 
@@ -46,7 +48,8 @@ def executar_sql(con: duckdb.DuckDBPyConnection) -> None:
         print(f"-> {arq.name}")
         sql = (arq.read_text(encoding="utf-8")
                .replace("{raw}", RAW.as_posix())
-               .replace("{ref}", REF_CONGLOMERADOS.as_posix()))
+               .replace("{ref}", REF_CONGLOMERADOS.as_posix())
+               .replace("{cosif}", sql_fonte_cosif(RAW)))
         con.execute(sql).fetchall()
 
 
@@ -60,6 +63,10 @@ CHECAGENS = {
         "SELECT count(*) FROM mart_indicadores WHERE indice_basileia < 0",
     "Basileia acima de 100% (RWA muito pequeno, marcado como não comparável)":
         "SELECT count(*) FROM mart_indicadores WHERE basileia_nao_comparavel",
+    # ex.: SumUp e Credsystem, em que o saldo pré-pago está na SCFI/SCD do conglomerado
+    "IPs com saldo pré-pago no IF.data, mas sem conta pré-paga no balancete da IP líder":
+        "SELECT count(*) FROM mart_indicadores WHERE conta_pagamento_prepaga > 0 AND prepago_ip IS NULL "
+        "AND anomes IN (SELECT DISTINCT anomes FROM stg_cosif)",
     "Trimestres no universo":
         "SELECT count(DISTINCT anomes) FROM dim_conglomerado_ip",
 }
@@ -73,15 +80,18 @@ def checar(con: duckdb.DuckDBPyConnection) -> None:
 
 def resumo(con: duckdb.DuckDBPyConnection) -> None:
     print("\nSegmento por data-base")
-    print(con.sql("""
+    con.sql("""
         SELECT anomes,
                n_conglomerados                              AS conglom,
                round(ativo_total_segmento / 1e9, 1)         AS ativo_bi,
                round(mediana_basileia * 100, 1)             AS basileia_med_pct,
                round(mediana_roe_12m * 100, 1)              AS roe12m_med_pct,
-               n_com_prejuizo_12m                           AS com_prejuizo
+               n_com_prejuizo_12m                           AS com_prejuizo,
+               n_com_prepago_ip                             AS ip_prepago,
+               n_cobertura_min_ok                           AS cob_min_ok,
+               n_alerta_cobertura                           AS cob_max_baixa
         FROM mart_segmento ORDER BY anomes
-    """))
+    """).show(max_width=200)
 
 
 def exportar_para_app(con: duckdb.DuckDBPyConnection) -> bool:

@@ -21,7 +21,13 @@ WITH base AS (
         lag(indice_basileia, 1)    OVER wc AS basileia_t1,
         lag(indice_basileia, 2)    OVER wc AS basileia_t2,
         lag(indice_basileia, 3)    OVER wc AS basileia_t3
-    FROM fct_conglomerado_trimestre f
+    FROM (
+        -- cobertura do saldo pré-pago: balancete COSIF da IP líder
+        SELECT t.*, cob.prepago_ip, cob.recursos_estritos, cob.recursos_ampliados
+        FROM fct_conglomerado_trimestre t
+        LEFT JOIN fct_cobertura_ip cob
+          ON cob.anomes = t.anomes AND cob.cnpj = t.cnpj_ip_lider
+    ) f
     WINDOW wc AS (PARTITION BY cod_conglomerado ORDER BY anomes),
            w4 AS (PARTITION BY cod_conglomerado ORDER BY anomes
                   RANGE BETWEEN 99 PRECEDING AND CURRENT ROW)  -- 4 trimestres: de AAAAMM-99 até AAAAMM
@@ -58,12 +64,20 @@ SELECT
     -- de crédito): o número é verdadeiro, mas não é comparável com os demais
     (indice_basileia > 1)                                                            AS basileia_nao_comparavel,
     -- saldo de contas pré-pagas: saldo em conta de pagamento pré-paga (Res. BCB 80/2021).
-    -- Só existe a partir de 03/2025. A cobertura por títulos públicos e recursos no BCB
-    -- não é calculada: o relatório de Ativo do IF.data não separa essas contas.
+    -- Só existe a partir de 03/2025 (IF.data, visão do conglomerado).
     conta_pagamento_prepaga,
     conta_pagamento_prepaga / nullif(passivo_exigivel, 0)                            AS conta_pagamento_sobre_passivo,
     CASE WHEN anomes_a1 = anomes - 100
-         THEN conta_pagamento_prepaga / nullif(conta_pagamento_a1, 0) - 1 END         AS cresc_conta_pagamento_12m
+         THEN conta_pagamento_prepaga / nullif(conta_pagamento_a1, 0) - 1 END         AS cresc_conta_pagamento_12m,
+    -- cobertura do saldo pré-pago da IP líder (balancete COSIF individual, fct_cobertura_ip).
+    -- Faixa: mínima = contas específicas da norma; máxima = soma Conta PI e compromissadas.
+    -- Nulo quando não há balancete ou a IP não tem saldo pré-pago.
+    prepago_ip,
+    CASE WHEN prepago_ip > 0 THEN recursos_estritos / prepago_ip END                AS cobertura_min,
+    CASE WHEN prepago_ip > 0 THEN recursos_ampliados / prepago_ip END               AS cobertura_max,
+    -- alerta só quando nem a leitura mais ampla chega a 95%. A folga de 5 pontos absorve o
+    -- descompasso entre o saldo do último dia do mês e a alocação dos recursos
+    CASE WHEN prepago_ip > 0 THEN recursos_ampliados < 0.95 * prepago_ip END        AS alerta_cobertura
 FROM base
 WHERE ativo_total IS NOT NULL;  -- conglomerados recém-autorizados ainda sem balanço publicado
 
@@ -82,7 +96,12 @@ SELECT
     sum(CASE WHEN alerta_prejuizo_12m THEN 1 ELSE 0 END) AS n_com_prejuizo_12m,
     sum(conta_pagamento_prepaga)                     AS conta_pagamento_segmento,
     count(*) FILTER (WHERE conta_pagamento_prepaga > 0) AS n_com_conta_pagamento,
-    max(conta_pagamento_prepaga) / nullif(sum(conta_pagamento_prepaga), 0) AS participacao_maior_conta_pagamento
+    max(conta_pagamento_prepaga) / nullif(sum(conta_pagamento_prepaga), 0) AS participacao_maior_conta_pagamento,
+    -- cobertura (balancete COSIF da IP líder). Sem balancete da data: contagens 0 e soma nula
+    count(*) FILTER (WHERE prepago_ip > 0)           AS n_com_prepago_ip,
+    count(*) FILTER (WHERE cobertura_min >= 1)       AS n_cobertura_min_ok,
+    count(*) FILTER (WHERE alerta_cobertura)         AS n_alerta_cobertura,
+    sum(prepago_ip)                                  AS prepago_ip_segmento
 FROM mart_indicadores
 GROUP BY 1, 2
 ORDER BY 1;

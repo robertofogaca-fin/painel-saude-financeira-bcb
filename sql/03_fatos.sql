@@ -72,3 +72,26 @@ SELECT
 FROM com_anterior c
 JOIN dim_conglomerado_ip d
   ON d.anomes = c.anomes AND d.cod_conglomerado = c.cod_conglomerado;
+
+-- =====================================================================
+-- Cobertura do saldo de contas pré-pagas, pelo balancete COSIF individual da IP
+-- (Res. BCB 80/2021: o saldo deve estar em espécie no BCB ou em títulos públicos).
+--   estrito:  contas específicas da norma (CCME no BCB + títulos vinculados)
+--   ampliado: soma a Conta PI e as compromissadas, que a norma admite
+--             (IN BCB 317/2022 e Res. BCB 80, §3º), mas que o balancete não separa
+--             do restante da liquidez da IP
+-- =====================================================================
+CREATE OR REPLACE TABLE fct_cobertura_ip AS
+SELECT
+    anomes,
+    cnpj,
+    max(saldo) FILTER (WHERE conta = '4193000009')                          AS prepago_ip,
+    max(saldo) FILTER (WHERE conta = '3096600002')                          AS prepago_str_ip,
+    coalesce(max(saldo) FILTER (WHERE conta = '1420200001'), 0)
+      + coalesce(max(saldo) FILTER (WHERE conta = '1362500003'), 0)         AS recursos_estritos,
+    coalesce(max(saldo) FILTER (WHERE conta = '1420200001'), 0)
+      + coalesce(max(saldo) FILTER (WHERE conta = '1362500003'), 0)
+      + coalesce(max(saldo) FILTER (WHERE conta = '1420600003'), 0)
+      + coalesce(max(saldo) FILTER (WHERE conta = '1211000001'), 0)         AS recursos_ampliados
+FROM stg_cosif
+GROUP BY 1, 2;

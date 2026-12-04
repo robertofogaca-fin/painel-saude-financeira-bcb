@@ -1,4 +1,5 @@
 """Página inicial: visão geral do segmento de instituições de pagamento."""
+import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
@@ -87,11 +88,57 @@ if "conta_pagamento_prepaga" in d and d["conta_pagamento_prepaga"].notna().any()
         fig.update_yaxes(title_text="R$ bilhões")
         fig.update_xaxes(tickvals=ev.data_base, ticktext=ev.data_base.dt.strftime("%m/%Y"))
         st.plotly_chart(estilo_grafico(fig), width="stretch")
-    st.caption("O painel não calcula se esse saldo está coberto por títulos públicos e recursos no "
-               "Banco Central: o relatório de Ativo do IF.data não separa essas contas, e uma "
-               "aproximação daria resultados enganosos.")
 else:
     st.info("Disponível a partir da data-base 03/2025.")
+
+st.subheader("Cobertura do saldo de contas pré-pagas")
+st.caption("Pela Resolução BCB 80/2021, o saldo das contas pré-pagas precisa estar depositado no "
+           "Banco Central ou aplicado em títulos públicos federais. O painel lê o balancete COSIF "
+           "individual da IP líder e mostra uma faixa: a **cobertura mínima** usa só as contas "
+           "específicas da norma (depósito de moeda eletrônica no BCB e títulos vinculados); a "
+           "**máxima** soma a Conta PI e as compromissadas, que a norma também admite, mas que o "
+           "balancete não separa do restante da liquidez da IP.")
+cob = d[d["prepago_ip"] > 0] if "prepago_ip" in d else d.iloc[0:0]
+if len(cob):
+    abaixo = cob[cob["alerta_cobertura"].astype("boolean").fillna(False)]
+    so_ampliada = cob[(cob["cobertura_min"] < 1) & (cob["cobertura_max"] >= 0.95)]
+    k1, k2, k3 = st.columns(3)
+    k1.metric("Mínima de 100% ou mais", f"{int((cob['cobertura_min'] >= 1).sum())} de {len(cob)}")
+    k2.metric("95% ou mais só na leitura máxima", f"{len(so_ampliada)}")
+    k3.metric("Abaixo de 95% até na máxima", f"{len(abaixo)}")
+    TETO = 2.0   # a Conta PI também guarda a liquidez do Pix: acima de 200% o gráfico corta
+    top = cob.nlargest(10, "prepago_ip").sort_values("prepago_ip")
+    fig = go.Figure()
+    fig.add_bar(y=top["nome"], x=top["cobertura_max"].clip(upper=TETO) - top["cobertura_min"].clip(upper=TETO),
+                base=top["cobertura_min"].clip(upper=TETO), orientation="h", marker_color=LARANJA,
+                name="Faixa de cobertura", customdata=top[["cobertura_min", "cobertura_max"]],
+                hovertemplate="%{y}<br>mínima %{customdata[0]:.0%} · máxima %{customdata[1]:.0%}"
+                              "<extra></extra>")
+    fig.add_scatter(y=top["nome"], x=top["cobertura_min"].clip(upper=TETO), mode="markers",
+                    marker=dict(color=PRETO, size=9), name="Cobertura mínima", hoverinfo="skip")
+    fig.add_vline(x=1, line_dash="dash", line_color=CINZA)
+    fig.update_xaxes(tickformat=".0%", range=[0, TETO * 1.02], title_text="Cobertura do saldo pré-pago")
+    st.markdown("**As 10 IPs com maior saldo pré-pago**")
+    st.plotly_chart(estilo_grafico(fig, 380), width="stretch")
+    st.caption("Barras cortadas em 200%. A linha tracejada marca 100%. O alerta só aparece abaixo de 95% "
+               "na leitura máxima: a folga absorve o descompasso entre o saldo do último dia do "
+               "mês e a alocação dos recursos.")
+    if len(abaixo):
+        with st.expander(f"IPs com cobertura abaixo de 95% até na leitura máxima ({len(abaixo)})"):
+            tab = abaixo.sort_values("prepago_ip", ascending=False)
+            st.dataframe(pd.DataFrame({
+                "IP": tab["nome"],
+                "Saldo pré-pago": tab["prepago_ip"].map(fmt_brl),
+                "Cobertura mínima": tab["cobertura_min"].map(fmt_pct),
+                "Cobertura máxima": tab["cobertura_max"].map(fmt_pct),
+            }), hide_index=True, width="stretch")
+            st.caption("Leitura do balancete, não verificação de cumprimento da norma: a IP pode "
+                       "usar contas que o balancete no nível publicado não identifica, e o saldo é "
+                       "do último dia do mês.")
+else:
+    st.info("Cobertura disponível a partir da data-base 03/2025. Antes disso, o balancete que o "
+            "BCB publica não separa essas contas. Em datas mais recentes, o balancete do trimestre "
+            "pode ainda não ter sido publicado.")
 
 st.subheader("Alertas ao longo do tempo")
 ALERTAS = {"alerta_prejuizo_12m": ("Prejuízo em 12 meses", LARANJA),
@@ -134,6 +181,9 @@ with st.expander("Metodologia"):
 - **ROE e ROA 12m:** lucro de 12 meses dividido pela média entre o saldo atual e o de 12 meses antes.
 - **Medianas:** usadas no lugar da média para não serem distorcidas por valores extremos.
 - **COSIF 2.0 (2025):** contas que mudaram de nome foram unificadas para manter a série comparável.
+- **Cobertura do saldo pré-pago:** balancete COSIF individual (documento 4010) da IP líder, publicado pelo
+  BCB em Balancetes e Balanços Patrimoniais. O saldo pré-pago desse balancete é o da IP, e não o do
+  conglomerado, por isso pode diferir do saldo da seção anterior.
 """)
 
 rodape()

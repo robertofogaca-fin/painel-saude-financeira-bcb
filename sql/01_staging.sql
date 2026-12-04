@@ -32,3 +32,14 @@ SELECT DISTINCT
     regexp_replace(trim(split_part(NomeColuna, chr(10), 1)), '\s+', ' ', 'g') AS nome_coluna,
     Saldo                                                     AS saldo
 FROM read_parquet('{raw}/valores/*/*.parquet', filename = true, union_by_name = true);
+
+-- Balancetes COSIF (documento 4010, individual): só as contas da cobertura do saldo de
+-- contas pré-pagas (ver src/fonte_cosif.py). {cosif} vira read_parquet dos arquivos de
+-- data/raw/cosif/ ou, se eles ainda não existem, uma tabela vazia.
+CREATE OR REPLACE TABLE stg_cosif AS
+SELECT DISTINCT
+    CAST(anomes AS INTEGER) AS anomes,
+    cnpj,
+    conta,
+    saldo
+FROM {cosif};

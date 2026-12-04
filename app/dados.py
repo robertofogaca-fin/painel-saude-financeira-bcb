@@ -17,7 +17,7 @@ CINZA_CLARO = "#D9D9D9"
 PALETA = [LARANJA, PRETO, "#5B5B5B", "#F5A05B", "#A6A6A6"]
 FONTE = "Arial"
 
-FONTE_DADOS = ("Fonte: Banco Central do Brasil, IF.data (dados abertos, licença ODbL). "
+FONTE_DADOS = ("Fonte: Banco Central do Brasil, IF.data e balancetes COSIF (dados abertos, licença ODbL). "
                "Visão de conglomerado prudencial liderado por instituição de pagamento.")
 AVISO = ("Painel educacional, com dados públicos. Não é recomendação de investimento "
          "nem avaliação de risco de nenhuma instituição.")
@@ -40,6 +40,8 @@ INDICADORES = {
     "conta_pagamento_prepaga":            ("Saldo em contas pré-pagas (clientes)", "brl", True),
     "conta_pagamento_sobre_passivo":      ("Contas pré-pagas / Passivo exigível", "pct", True),
     "cresc_conta_pagamento_12m":          ("Crescimento das contas pré-pagas (12m)", "pct", True),
+    "cobertura_min":                      ("Cobertura do saldo pré-pago (mínima)", "pct", True),
+    "cobertura_max":                      ("Cobertura do saldo pré-pago (máxima)", "pct", True),
 }
 
 
@@ -70,6 +72,12 @@ GLOSSARIO = {
                                      "quanto do que a IP deve está em contas pré-pagas.",
     "cresc_conta_pagamento_12m": "Variação do saldo em contas pré-pagas contra a mesma data-base do ano "
                                  "anterior. Disponível a partir de 03/2026.",
+    "cobertura_min": "Recursos nas contas específicas da Res. BCB 80/2021 (depósito de moeda eletrônica "
+                     "no BCB, COSIF 1.4.2.02.00, e títulos vinculados a saldos em conta pré-paga, "
+                     "1.3.6.25.00) divididos pelo saldo em conta pré-paga, no balancete COSIF da IP líder.",
+    "cobertura_max": "Soma à cobertura mínima a Conta PI no BCB (1.4.2.06.00) e as compromissadas "
+                     "(1.2.1.10.00), que a norma também admite, mas que o balancete não separa do "
+                     "restante da liquidez da IP. Pode passar muito de 100% em IPs com Pix de alto volume.",
     "lucro_12m": "Soma do lucro líquido dos 4 últimos trimestres. O IF.data publica o lucro acumulado "
                  "no semestre; o painel converte para trimestre antes de somar.",
 }
