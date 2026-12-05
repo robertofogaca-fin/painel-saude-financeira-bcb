@@ -74,6 +74,7 @@ Estas escolhas são o coração do projeto: sem elas os números estariam errado
 8. **Fonte: do OData para os arquivos do site (dez/2026).** A API Olinda (OData) do IF.data passou a devolver erro 500 em nov/2026. A extração agora lê os mesmos arquivos JSON que a página oficial do IF.data usa e os converte para o formato da API ([`src/fonte_site.py`](src/fonte_site.py)), então o SQL não mudou. Conferido em 06/2026: contas, nomes de colunas e saldos idênticos. O catálogo do site começa em 03/2025; as datas de 09/2023 a 12/2024 vêm de [`data/historico/`](data/historico/LEIA-ME.md), com o que a API entregou quando funcionava. O site não informa qual IP lidera cada conglomerado: vale o líder já conhecido, senão a única IP do conglomerado, senão a maior.
 9. **Trava antes de publicar.** A carga para com erro, sem mexer em `data/app/`, se a data-base nova vier com menos de 90% dos conglomerados da anterior, sem Índice de Basileia, ou se o app fosse perder alguma data-base que já mostra.
 10. **Cobertura do saldo pré-pago como faixa (dez/2026).** Vem do balancete COSIF individual (documento 4010) da IP líder, no arquivo *Sociedades* da página de Balancetes do BCB ([`src/fonte_cosif.py`](src/fonte_cosif.py)), e não do IF.data, que não separa essas contas. A Res. BCB 80/2021 aceita mais caminhos do que as contas "carimbadas": a Conta PI (IN BCB 317/2022) e compromissadas com títulos públicos. Como o balancete não separa o que delas está vinculado ao saldo dos clientes, o painel mostra uma **faixa**: mínima = depósito de moeda eletrônica no BCB (1.4.2.02.00) + títulos vinculados (1.3.6.25.00); máxima = soma a Conta PI (1.4.2.06.00) e as compromissadas (1.2.1.10.00). O alerta só aparece quando nem a máxima chega a 95%: a folga de 5 pontos absorve o descompasso entre o saldo do último dia do mês e a alocação dos recursos (em 06/2026, a 99Pay ficava com 99,5%). É uma leitura do balancete, não uma verificação de cumprimento da norma. Conferido à mão em 06/2026 com os balancetes completos de Nu Pagamentos, Dock e Getnet. A série começa em 03/2025: até 12/2024 o arquivo vem no COSIF antigo, com contas só até o nível 3, sem a CCME e os títulos vinculados separados. A cobertura é a da IP líder: em conglomerados em que a conta pré-paga fica em outra empresa (SumUp e Credsystem, nas suas SCFI e SCD), ela não é calculada.
+11. **Todo o sistema, por tipo do líder (dez/2026).** Além do universo das IPs, o pipeline monta `mart_sistema` com todos os conglomerados prudenciais e instituições independentes, agrupados pelo tipo da instituição **líder** informado pelo IF.data: bancos, cooperativas, IPs, SCDs e SEPs, financeiras, corretoras e distribuidoras e outras ([`sql/02_universo.sql`](sql/02_universo.sql)). `mart_grupo` traz o comparativo entre os grupos. As datas de 09/2023 a 12/2024 vêm do catálogo `relatorios2000a2024` do site do IF.data; conferido contra o histórico da API Olinda: universo e números das IPs idênticos nas 12 datas-base. O painel das IPs, a página do site e o relatório continuam só com as IPs.
 
 ## Indicadores
 
@@ -95,7 +96,8 @@ Estas escolhas são o coração do projeto: sem elas os números estariam errado
 
 - **Home:** números do segmento, evolução das medianas, 10 maiores, concentração, saldo de contas pré-pagas e a faixa de cobertura desse saldo, evolução dos alertas ao longo do tempo e quem entrou ou saiu da lista de prejuízo em 12 meses.
 - **Comparativo:** até 5 instituições contra a mediana do segmento.
-- **Ranking:** ordena por qualquer indicador, com filtro de porte.
+- **Ranking:** ordena por qualquer indicador, com filtro de segmento (o universo das IPs ou qualquer grupo de todo o sistema) e de porte.
+- **Todos os segmentos:** números, medianas, 10 maiores e concentração de cada grupo do sistema financeiro, e um comparativo entre os grupos.
 - **Ficha da instituição:** histórico completo e alertas.
 - **Em todas as páginas:** definição do indicador escolhido, glossário, download em CSV (no formato do Excel em português) e a data da última atualização no rodapé.
 
@@ -126,7 +128,7 @@ pytest -v                           # testes
 ## Estrutura
 
 ```
-├── app/                    # Streamlit: Home + páginas Comparativo, Ranking e Ficha
+├── app/                    # Streamlit: Home + páginas Comparativo, Ranking, Ficha e Todos os segmentos
 ├── data/app/               # Parquet pequenos lidos pelo app (versionados)
 ├── data/historico/         # datas-base de 09/2023 a 12/2024 (API Olinda), filtradas às IPs
 ├── data/ref/               # nome e líder conhecido de cada conglomerado prudencial

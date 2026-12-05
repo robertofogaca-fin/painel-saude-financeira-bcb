@@ -21,7 +21,7 @@ def _prud(cod, nome, td, seg_lider, sr="S5"):
 
 def _indiv(cnpj, nome, segmento, congl, ativo):
     reg = {f"c{i}": "" for i in range(38)}
-    reg.update(c33=cnpj, c2=nome, c8=segmento, c10="SP", c11="SAO PAULO", c12="S5", c15=congl,
+    reg.update(c0=cnpj.lstrip("0"), c33=cnpj, c2=nome, c8=segmento, c10="SP", c11="SAO PAULO", c12="S5", c15=congl,
                c37=str(ativo))
     return reg
 
@@ -69,6 +69,16 @@ def test_sem_lider_conhecido_escolhe_a_maior_ip():
 def test_formato_do_cadastro_mudou_avisa():
     with pytest.raises(ValueError):
         converter_cadastro([{"c0": "1"}], INDIV, 202606, "41")
+
+
+def test_cadastro_individual_antigo_sem_c33_e_c37():
+    # até 09/2024 o cadastro individual vem com c0..c31: CNPJ só no c0 (sem zeros) e sem ativo
+    antigo = [{k: v for k, v in r.items() if int(k[1:]) <= 31} for r in INDIV]
+    antigo[0]["c0"] = "1111111"                                     # CNPJ 01111111 sem o zero
+    df = converter_cadastro(PRUD, antigo, 202409, "41", {"C0000002": "33333333"})
+    ips = df[df.SegmentoTb == "Instituição de Pagamento"].set_index("CodConglomeradoPrudencial")
+    assert ips.loc["C0000001", "CodInst"] == "01111111"
+    assert ips.loc["C0000002", "CodInst"] == "33333333"
 
 
 def test_valores_no_formato_da_api():

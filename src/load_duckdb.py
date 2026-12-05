@@ -4,9 +4,11 @@ Fase 3 · Carga no DuckDB e cálculo dos indicadores
 Executa, em ordem, os arquivos da pasta sql/ e cria data/warehouse.duckdb com:
   stg_cadastro, stg_valores, stg_cosif (staging)
   dim_conglomerado_ip                  (universo: conglomerados liderados por IP)
-  fct_conglomerado_trimestre           (fatos por trimestre, lucro já trimestralizado)
+  dim_conglomerado                     (todo o sistema, com o grupo do líder)
+  fct_conglomerado_trimestre           (fatos por trimestre de todo o sistema)
   fct_cobertura_ip                     (cobertura do saldo pré-pago, balancete COSIF da IP)
-  mart_indicadores, mart_segmento      (o que o app vai usar)
+  mart_indicadores, mart_segmento      (painel das IPs)
+  mart_sistema, mart_grupo             (visão de todo o sistema, por segmento)
 
 Depois roda checagens de qualidade, mostra um resumo e exporta para data/app/
 os Parquet que o app lê. A exportação só acontece se:
@@ -35,6 +37,8 @@ BRASILIA = timezone(timedelta(hours=-3))
 TABELAS_APP = {  # tabela -> chave única (para ordenar e comparar)
     "mart_indicadores": ["anomes", "cod_conglomerado"],
     "mart_segmento": ["anomes"],
+    "mart_sistema": ["anomes", "cod_conglomerado"],   # todo o sistema (visão por segmento)
+    "mart_grupo": ["anomes", "grupo"],
 }
 
 SQL_DIR = ROOT / "sql"
@@ -57,8 +61,8 @@ CHECAGENS = {
     "Chave única (anomes, conglomerado) na tabela de fatos":
         "SELECT count(*) FROM (SELECT anomes, cod_conglomerado FROM fct_conglomerado_trimestre "
         "GROUP BY ALL HAVING count(*) > 1)",
-    "Conglomerados no cadastro ainda sem balanço (ficam fora do mart)":
-        "SELECT count(*) FROM fct_conglomerado_trimestre WHERE ativo_total IS NULL",
+    "Conglomerados de IP no cadastro ainda sem balanço (ficam fora do mart)":
+        "SELECT count(*) FROM fct_conglomerado_trimestre WHERE ativo_total IS NULL AND universo_ip",
     "Basileia negativo (patrimônio negativo)":
         "SELECT count(*) FROM mart_indicadores WHERE indice_basileia < 0",
     "Basileia acima de 100% (RWA muito pequeno, marcado como não comparável)":
@@ -91,6 +95,14 @@ def resumo(con: duckdb.DuckDBPyConnection) -> None:
                n_cobertura_min_ok                           AS cob_min_ok,
                n_alerta_cobertura                           AS cob_max_baixa
         FROM mart_segmento ORDER BY anomes
+    """).show(max_width=200)
+    print("Todo o sistema na última data-base, por grupo")
+    con.sql("""
+        SELECT grupo, n_conglomerados AS conglom, round(ativo_total_grupo / 1e9, 1) AS ativo_bi,
+               round(mediana_basileia * 100, 1) AS basileia_med_pct,
+               round(mediana_roe_12m * 100, 1) AS roe12m_med_pct, n_com_prejuizo_12m AS com_prejuizo
+        FROM mart_grupo WHERE anomes = (SELECT max(anomes) FROM mart_grupo)
+        ORDER BY grupo = 'Todo o sistema', ativo_total_grupo DESC
     """).show(max_width=200)
 
 

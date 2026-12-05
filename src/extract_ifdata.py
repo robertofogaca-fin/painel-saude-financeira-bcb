@@ -141,6 +141,13 @@ def copiar_historico(datas_site: set[int]) -> list[dict]:
 
 
 # ---------------------------------------------------------------- pipeline
+def cadastro_atual(arq) -> bool:
+    """Cadastro gravado no formato atual. Os anteriores a dez/2026 (vindos da API ou do
+    histórico) não têm o tipo do líder (SegmentoLider) e são baixados de novo."""
+    import pyarrow.parquet as pq
+    return "SegmentoLider" in pq.read_schema(arq).names
+
+
 def extrair(force: bool, recentes: int = 0) -> pd.DataFrame:
     cat = catalogo()
     datas = sorted((d for d in cat if d >= DATA_INICIAL), reverse=True)
@@ -150,7 +157,8 @@ def extrair(force: bool, recentes: int = 0) -> pd.DataFrame:
     manifesto = copiar_historico(set(datas))
     for pos, anomes in enumerate(datas):
         refazer = force or pos < recentes
-        existe = (RAW / "cadastro" / f"cadastro_{anomes}.parquet").exists() and all(
+        cad = RAW / "cadastro" / f"cadastro_{anomes}.parquet"
+        existe = cad.exists() and cadastro_atual(cad) and all(
             (RAW / "valores" / a / f"valores_{anomes}.parquet").exists() for a in RELATORIOS)
         if existe and not refazer:
             log(f"{anomes} já existe")

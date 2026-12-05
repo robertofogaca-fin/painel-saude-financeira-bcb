@@ -36,6 +36,8 @@ def _cadastro(anomes):
                                        "Sr", "Situacao", "CodConglomeradoPrudencial",
                                        "CnpjInstituicaoLider"])
     df["Uf"], df["Municipio"], df["CodConglomeradoFinanceiro"] = "SP", "São Paulo", None
+    # tipo do líder: 41 = IP, 8 = banco múltiplo (as linhas das IPs repetem o do conglomerado)
+    df["SegmentoLider"] = ["41", "8", "41", "8"]
     return df
 
 
@@ -132,7 +134,8 @@ def test_nome_coluna_sem_formula(con):
 
 
 def test_lucro_trimestralizado(con):
-    t = _df(con, "SELECT anomes, lucro_liquido_trim FROM fct_conglomerado_trimestre ORDER BY anomes")
+    t = _df(con, "SELECT anomes, lucro_liquido_trim FROM fct_conglomerado_trimestre "
+                 "WHERE cod_conglomerado = 'CP_A' ORDER BY anomes")
     assert t["lucro_liquido_trim"].tolist() == [10, 15, 12, 18, 11]
 
 
@@ -190,3 +193,18 @@ def test_sem_balancetes_cosif_o_painel_funciona(tmp_path_factory):
     r = _df(c, "SELECT * FROM mart_indicadores")
     assert len(r) == len(TRIMESTRES)
     assert r["cobertura_min"].isna().all() and r["alerta_cobertura"].isna().all()
+
+
+def test_sistema_tem_todos_os_conglomerados_por_grupo(con):
+    # a visão de todo o sistema inclui o banco; o painel das IPs continua só com a IP
+    g = _df(con, "SELECT DISTINCT cod_conglomerado, grupo, universo_ip FROM mart_sistema "
+                 "ORDER BY 1").values.tolist()
+    assert g == [["CP_A", "Instituições de pagamento", True], ["CP_X", "Bancos", False]]
+    assert set(_df(con, "SELECT DISTINCT cod_conglomerado FROM mart_indicadores")["cod_conglomerado"]) == {"CP_A"}
+
+
+def test_comparativo_por_grupo(con):
+    m = _df(con, "SELECT grupo, n_conglomerados, ativo_total_grupo FROM mart_grupo "
+                 "WHERE anomes = 202503 ORDER BY grupo").values.tolist()
+    assert m == [["Bancos", 1, 1400.0], ["Instituições de pagamento", 1, 1400.0],
+                 ["Todo o sistema", 2, 2800.0]]

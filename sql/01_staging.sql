@@ -17,7 +17,10 @@ SELECT DISTINCT
     Situacao                   AS situacao,
     CodConglomeradoFinanceiro  AS cod_conglomerado_financeiro,
     CodConglomeradoPrudencial  AS cod_conglomerado_prudencial,
-    CnpjInstituicaoLider       AS cnpj_lider
+    CnpjInstituicaoLider       AS cnpj_lider,
+    -- tipo da instituição líder (código do IF.data: 41 = IP, 8 = banco múltiplo...). Vazio nas
+    -- cooperativas. Só existe no cadastro extraído do site (dez/2026 em diante)
+    SegmentoLider              AS segmento_lider
 FROM read_parquet('{raw}/cadastro/*.parquet', filename = true, union_by_name = true);
 
 -- Valores: formato longo, os 3 relatórios juntos

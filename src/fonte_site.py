@@ -43,19 +43,24 @@ def codigo_entidade(e: int) -> str:
 
 
 CAMPOS_INDIVIDUAL = {   # cadastro do tipo 1006 (instituições individuais)
-    "c33": "CodInst",
+    "c0": "CodInst",           # CNPJ sem os zeros à esquerda. O c33 traz o mesmo CNPJ, mas só
+                               # existe a partir de 12/2024 (até 09/2024 o cadastro tem c0..c31)
     "c2": "NomeInstituicao",
     "c8": "Segmento",          # 41 = Instituição de Pagamento
     "c10": "Uf",
     "c11": "Municipio",
     "c12": "Sr",
     "c15": "CodConglomeradoPrudencial",
-    "c37": "Ativo",
+    "c37": "Ativo",            # só existe a partir de 12/2024 e só vem preenchido a partir de 2025
 }
+OPCIONAIS_INDIVIDUAL = {"c37"}
 
 
-def _campos(registros: list[dict], campos: dict[str, str], origem: str) -> pd.DataFrame:
+def _campos(registros: list[dict], campos: dict[str, str], origem: str,
+            opcionais: set[str] = frozenset()) -> pd.DataFrame:
     df = pd.DataFrame(registros)
+    for c in opcionais - set(df.columns):
+        df[c] = None
     faltando = set(campos) - set(df.columns)
     if faltando:
         raise ValueError(f"cadastro {origem} do site sem os campos {sorted(faltando)}: o formato mudou")
@@ -102,19 +107,22 @@ def converter_cadastro(prudencial: list[dict], individual: list[dict], anomes: i
     É essa linha que a regra do universo (sql/02_universo.sql) procura."""
     prud = _campos(prudencial, CAMPOS_CADASTRO, "prudencial (1009)")
     prud["CodInst"] = prud["CodInst"].map(codigo_entidade)
-    indiv = _campos(individual, CAMPOS_INDIVIDUAL, "individual (1006)")
+    indiv = _campos(individual, CAMPOS_INDIVIDUAL, "individual (1006)", OPCIONAIS_INDIVIDUAL)
+    indiv["CodInst"] = indiv["CodInst"].astype(str).str.strip().str.zfill(8)
     indiv["CodConglomeradoPrudencial"] = indiv["CodConglomeradoPrudencial"].map(codigo_conglomerado)
     lideres = escolher_lideres(prud, indiv, segmento_ip, lideres_conhecidos or {})
     lider_de = dict(zip(lideres["CodConglomeradoPrudencial"], lideres["CodInst"]))
 
-    congl = prud.drop(columns=["SegmentoLider"]).assign(
+    # SegmentoLider (tipo da instituição líder) fica: é o que separa bancos, cooperativas,
+    # IPs etc. na visão de todo o sistema (sql/02_universo.sql, dim_conglomerado)
+    congl = prud.assign(
         SegmentoTb=None, Situacao="A", CodConglomeradoPrudencial=prud["CodInst"],
         CnpjInstituicaoLider=prud["CodInst"].map(lider_de))
     ips = pd.DataFrame({
         "CodInst": lideres["CodInst"], "NomeInstituicao": lideres["NomeInstituicao"],
         "Tcb": None, "Td": "I", "Tc": None, "Uf": lideres["Uf"], "Municipio": lideres["Municipio"],
         "Sr": lideres["Sr"], "CodConglomeradoFinanceiro": None,
-        "SegmentoTb": "Instituição de Pagamento", "Situacao": "A",
+        "SegmentoTb": "Instituição de Pagamento", "Situacao": "A", "SegmentoLider": segmento_ip,
         "CodConglomeradoPrudencial": lideres["CodConglomeradoPrudencial"],
         "CnpjInstituicaoLider": lideres["CodInst"],
     })

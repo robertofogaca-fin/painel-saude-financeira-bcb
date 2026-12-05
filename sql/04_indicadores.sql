@@ -4,7 +4,9 @@
 --     só quando os 4 existem (senão fica nulo, para não comparar coisa incompleta)
 --   - médias de balanço = média entre a data-base e a mesma data do ano anterior
 -- =====================================================================
-CREATE OR REPLACE TABLE mart_indicadores AS
+-- Indicadores de TODO o sistema (todos os conglomerados prudenciais e instituições
+-- independentes). O app das IPs usa mart_indicadores, logo abaixo, que é o filtro universo_ip.
+CREATE OR REPLACE TABLE mart_sistema AS
 WITH base AS (
     SELECT
         f.*,
@@ -77,9 +79,16 @@ SELECT
     CASE WHEN prepago_ip > 0 THEN recursos_ampliados / prepago_ip END               AS cobertura_max,
     -- alerta só quando nem a leitura mais ampla chega a 95%. A folga de 5 pontos absorve o
     -- descompasso entre o saldo do último dia do mês e a alocação dos recursos
-    CASE WHEN prepago_ip > 0 THEN recursos_ampliados < 0.95 * prepago_ip END        AS alerta_cobertura
+    CASE WHEN prepago_ip > 0 THEN recursos_ampliados < 0.95 * prepago_ip END        AS alerta_cobertura,
+    -- grupo pelo tipo da instituição líder (sql/02_universo.sql) e tipo de consolidado (TCB)
+    grupo, universo_ip, tcb
 FROM base
 WHERE ativo_total IS NOT NULL;  -- conglomerados recém-autorizados ainda sem balanço publicado
+
+-- Universo das IPs (conglomerados liderados por IP): o que o painel das IPs, a página do
+-- site e o relatório usam
+CREATE OR REPLACE TABLE mart_indicadores AS
+SELECT * FROM mart_sistema WHERE universo_ip;
 
 -- Medianas do segmento por data-base (para os cards da Visão Geral)
 CREATE OR REPLACE TABLE mart_segmento AS
@@ -105,3 +114,42 @@ SELECT
 FROM mart_indicadores
 GROUP BY 1, 2
 ORDER BY 1;
+
+-- Comparativo entre grupos por data-base (visão "Todos os segmentos" do app), mais uma
+-- linha com o sistema inteiro
+CREATE OR REPLACE TABLE mart_grupo AS
+WITH g AS (
+    SELECT *, row_number() OVER (PARTITION BY anomes, grupo ORDER BY ativo_total DESC) AS pos_grupo,
+              row_number() OVER (PARTITION BY anomes ORDER BY ativo_total DESC)        AS pos_sistema
+    FROM mart_sistema
+),
+por_grupo AS (
+    SELECT anomes, data_base, grupo,
+           count(*)                                                  AS n_conglomerados,
+           sum(ativo_total)                                          AS ativo_total_grupo,
+           sum(patrimonio_liquido)                                   AS pl_grupo,
+           sum(lucro_12m)                                            AS lucro_12m_grupo,
+           median(indice_basileia)                                   AS mediana_basileia,
+           median(roe_12m)                                           AS mediana_roe_12m,
+           median(roa_12m)                                           AS mediana_roa_12m,
+           median(pl_sobre_ativo)                                    AS mediana_pl_sobre_ativo,
+           sum(ativo_total) FILTER (WHERE pos_grupo <= 5) / nullif(sum(ativo_total), 0) AS participacao_top5,
+           count(*) FILTER (WHERE alerta_prejuizo_12m)               AS n_com_prejuizo_12m,
+           count(*) FILTER (WHERE alerta_pl_negativo)                AS n_pl_negativo,
+           count(*) FILTER (WHERE alerta_basileia_3_quedas)          AS n_basileia_3_quedas
+    FROM g GROUP BY 1, 2, 3
+),
+sistema AS (
+    SELECT anomes, data_base, 'Todo o sistema' AS grupo,
+           count(*), sum(ativo_total), sum(patrimonio_liquido), sum(lucro_12m),
+           median(indice_basileia), median(roe_12m), median(roa_12m), median(pl_sobre_ativo),
+           sum(ativo_total) FILTER (WHERE pos_sistema <= 5) / nullif(sum(ativo_total), 0),
+           count(*) FILTER (WHERE alerta_prejuizo_12m),
+           count(*) FILTER (WHERE alerta_pl_negativo),
+           count(*) FILTER (WHERE alerta_basileia_3_quedas)
+    FROM g GROUP BY 1, 2
+)
+SELECT * FROM por_grupo
+UNION ALL
+SELECT * FROM sistema
+ORDER BY anomes, grupo;

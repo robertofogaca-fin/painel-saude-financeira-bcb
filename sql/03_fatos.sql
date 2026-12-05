@@ -1,5 +1,6 @@
 -- =====================================================================
--- 03 · FATOS: uma linha por conglomerado por trimestre (formato largo)
+-- 03 · FATOS: uma linha por conglomerado por trimestre (formato largo), de TODO o sistema
+--   (dim_conglomerado). O universo das IPs é o filtro universo_ip.
 --   - nomes que mudaram com o COSIF 2.0 (2025) são unificados com COALESCE
 --   - DRE e lucro vêm ACUMULADOS NO SEMESTRE: jun e dez = semestre inteiro.
 --     O valor do trimestre é: mar/set = acumulado; jun/dez = acumulado - trimestre anterior
@@ -8,7 +9,7 @@ CREATE OR REPLACE TABLE fct_conglomerado_trimestre AS
 WITH v AS (
     SELECT s.*
     FROM stg_valores s
-    JOIN dim_conglomerado_ip d
+    JOIN dim_conglomerado d
       ON d.anomes = s.anomes AND d.cod_conglomerado = s.cod_inst
 ),
 largo AS (
@@ -60,6 +61,7 @@ com_anterior AS (
 )
 SELECT
     d.nome_conglomerado, d.nome_ip_lider, d.cnpj_ip_lider, d.segmento_prudencial, d.uf,
+    d.grupo, d.universo_ip, d.tcb,
     c.* EXCLUDE (lucro_ant, pessoal_ant, adm_ant, transacoes_ant),
     make_date(c.anomes // 100, c.anomes % 100, 1) + INTERVAL 1 MONTH - INTERVAL 1 DAY AS data_base,
     CASE WHEN c.anomes % 100 IN (3, 9) THEN c.lucro_liquido_acum_sem
@@ -70,7 +72,7 @@ SELECT
     CASE WHEN c.anomes % 100 IN (3, 9) THEN c.res_transacoes_pagto_acum_sem
          ELSE c.res_transacoes_pagto_acum_sem - c.transacoes_ant END        AS res_transacoes_pagto_trim
 FROM com_anterior c
-JOIN dim_conglomerado_ip d
+JOIN dim_conglomerado d
   ON d.anomes = c.anomes AND d.cod_conglomerado = c.cod_conglomerado;
 
 -- =====================================================================

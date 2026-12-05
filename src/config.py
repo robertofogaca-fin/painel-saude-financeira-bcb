@@ -20,7 +20,9 @@ DATA_INICIAL = 202309
 # Fonte: os arquivos JSON que a própria página do IF.data usa
 # (www3.bcb.gov.br/ifdata). A API Olinda (OData) devolve erro 500 desde nov/2026.
 SITE_IFDATA = "https://www3.bcb.gov.br/ifdata/rest/"
-CATALOGOS = ["relatorios2025a2030"]   # catálogos de datas-base do site (um por período)
+# Catálogos de datas-base do site (um por período). O de 2000 a 2024 traz 09/2023 a 12/2024
+# para todo o sistema, no mesmo formato; data/historico/ só é usado se ele faltar.
+CATALOGOS = ["relatorios2025a2030", "relatorios2000a2024"]
 
 # Unidade de análise: conglomerado prudencial. No site, é o tipo 1009
 # ("Conglomerados Prudenciais e Instituições Independentes"). O universo do painel

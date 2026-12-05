@@ -122,6 +122,36 @@ def carregar() -> tuple[pd.DataFrame, pd.DataFrame]:
     return ind, seg
 
 
+# Grupos da visão de todo o sistema, na ordem em que aparecem (sql/02_universo.sql)
+GRUPOS = ["Todo o sistema", "Bancos", "Cooperativas", "Instituições de pagamento", "SCDs e SEPs",
+          "Financeiras", "Corretoras e distribuidoras", "Outras"]
+# indicadores que só existem para as IPs (não entram na visão de todo o sistema)
+SO_IPS = {"conta_pagamento_prepaga", "conta_pagamento_sobre_passivo", "cresc_conta_pagamento_12m",
+          "cobertura_min", "cobertura_max"}
+
+
+def _nome_curto(s: pd.Series) -> pd.Series:
+    return (s.str.replace(r"\s*-\s*PRUDENCIAL$", "", regex=True)
+             .str.replace(r"\s+IP$", "", regex=True).str.strip())
+
+
+@st.cache_data
+def carregar_sistema() -> tuple[pd.DataFrame, pd.DataFrame] | None:
+    """Todo o sistema (mart_sistema) e o comparativo por grupo (mart_grupo).
+    None enquanto esses arquivos ainda não foram gerados pelo src/load_duckdb.py."""
+    arq_s, arq_g = APP_DATA / "mart_sistema.parquet", APP_DATA / "mart_grupo.parquet"
+    if not (arq_s.exists() and arq_g.exists()):
+        return None
+    sis, grp = pd.read_parquet(arq_s), pd.read_parquet(arq_g)
+    sis["nome"] = _nome_curto(sis["nome_conglomerado"])
+    for df in (sis, grp):
+        df["data_base"] = pd.to_datetime(df["data_base"])
+    for col in ("alerta_basileia_3_quedas", "alerta_pl_negativo", "alerta_prejuizo_12m",
+                "basileia_nao_comparavel"):
+        sis[col] = sis[col].astype("boolean").fillna(False).astype(bool)
+    return sis, grp
+
+
 def rotulo_data(anomes: int) -> str:
     return f"{anomes % 100:02d}/{anomes // 100}"
 

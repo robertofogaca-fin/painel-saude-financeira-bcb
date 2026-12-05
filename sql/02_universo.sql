@@ -37,3 +37,55 @@ WHERE ip.segmento_tb = 'Instituição de Pagamento'
   AND ip.situacao    = 'A'
   AND ip.cod_conglomerado_prudencial IS NOT NULL
   AND ip.cod_inst    = ip.cnpj_lider;
+
+-- =====================================================================
+-- Todo o sistema: um conglomerado prudencial (ou instituição independente) por linha,
+-- agrupado pelo tipo da instituição LÍDER. Códigos do tipo de instituição do IF.data
+-- (filtro "TI"): 1 BB, 2 banco comercial, 4 BNDES, 5 banco de desenvolvimento, 6/7 caixas
+-- econômicas, 8 banco múltiplo, 11 banco múltiplo cooperativo, 13 banco de investimento,
+-- 28 filial de banco estrangeiro, 39 banco de câmbio, 14 financeira (SCFI), 15/16/21
+-- corretoras e distribuidoras, 41 IP, 43 SCD, 44 SEP. As cooperativas vêm sem líder
+-- informado e são identificadas pelo tipo do conglomerado (TCB b3S/b3C).
+-- Os conglomerados do universo das IPs (dim_conglomerado_ip) ficam sempre no grupo das IPs.
+-- =====================================================================
+CREATE OR REPLACE TABLE dim_conglomerado AS
+WITH congl AS (
+    SELECT
+        c.anomes,
+        c.cod_inst                                                  AS cod_conglomerado,
+        coalesce(ip.nome_conglomerado, c.nome_instituicao)          AS nome_conglomerado,
+        c.tcb,
+        coalesce(c.segmento_prudencial, ip.segmento_prudencial)     AS segmento_prudencial,
+        c.segmento_lider,
+        coalesce(c.uf, ip.uf)                                       AS uf,
+        ip.cod_conglomerado IS NOT NULL                             AS universo_ip,
+        ip.nome_ip_lider,
+        ip.cnpj_ip_lider
+    FROM stg_cadastro c
+    LEFT JOIN dim_conglomerado_ip ip
+      ON ip.anomes = c.anomes AND ip.cod_conglomerado = c.cod_inst
+    WHERE c.segmento_tb IS NULL                       -- linha do conglomerado/independente
+      AND c.cod_inst = c.cod_conglomerado_prudencial
+      AND coalesce(c.situacao, 'A') = 'A'
+    UNION ALL
+    -- conglomerados de IP sem a linha própria no cadastro (cadastro antigo da API)
+    SELECT anomes, cod_conglomerado, nome_conglomerado, tcb_conglomerado, segmento_prudencial,
+           '41', uf, true, nome_ip_lider, cnpj_ip_lider
+    FROM dim_conglomerado_ip ip
+    WHERE NOT EXISTS (SELECT 1 FROM stg_cadastro c
+                      WHERE c.anomes = ip.anomes AND c.cod_inst = ip.cod_conglomerado
+                        AND c.segmento_tb IS NULL)
+)
+SELECT
+    *,
+    CASE
+        WHEN universo_ip OR segmento_lider = '41'                       THEN 'Instituições de pagamento'
+        WHEN segmento_lider IN ('1', '2', '3', '4', '5', '6', '7', '8', '11', '13', '28', '39')
+                                                                         THEN 'Bancos'
+        WHEN lower(tcb) LIKE 'b3%' OR segmento_lider = '9'              THEN 'Cooperativas'
+        WHEN segmento_lider IN ('43', '44')                             THEN 'SCDs e SEPs'
+        WHEN segmento_lider = '14'                                      THEN 'Financeiras'
+        WHEN segmento_lider IN ('15', '16', '21')                       THEN 'Corretoras e distribuidoras'
+        ELSE 'Outras'
+    END AS grupo
+FROM congl;
