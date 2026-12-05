@@ -7,7 +7,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from fonte_site import (achar_relatorio, codigo_conglomerado, codigo_entidade,  # noqa: E402
-                        contas_do_relatorio,
+                        contas_do_relatorio, converter_individual,
                         converter_cadastro, converter_valores, indexar_dados)
 
 
@@ -79,6 +79,14 @@ def test_cadastro_individual_antigo_sem_c33_e_c37():
     ips = df[df.SegmentoTb == "Instituição de Pagamento"].set_index("CodConglomeradoPrudencial")
     assert ips.loc["C0000001", "CodInst"] == "01111111"
     assert ips.loc["C0000002", "CodInst"] == "33333333"
+
+
+def test_cadastro_individual_inteiro():
+    df = converter_individual(INDIV, 202606)
+    assert len(df) == len(INDIV)
+    assert {"anomes", "cnpj", "nome", "tipo_instituicao", "cod_conglomerado_prudencial"} <= set(df.columns)
+    assert df["cnpj"].str.len().eq(8).all()
+    assert df["cod_conglomerado_prudencial"].dropna().str.startswith("C").all()
 
 
 def test_valores_no_formato_da_api():

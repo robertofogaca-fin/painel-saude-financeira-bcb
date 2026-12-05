@@ -132,6 +132,24 @@ def converter_cadastro(prudencial: list[dict], individual: list[dict], anomes: i
     return df
 
 
+CAMPOS_ENTIDADE_INDIVIDUAL = {   # cadastro individual guardado inteiro (visão individual do app)
+    "c0": "cnpj", "c2": "nome", "c3": "tcb", "c8": "tipo_instituicao", "c10": "uf",
+    "c11": "municipio", "c12": "segmento_prudencial", "c15": "cod_conglomerado_prudencial",
+    "c22": "nome_conglomerado_prudencial",
+}
+
+
+def converter_individual(individual: list[dict], anomes: int) -> pd.DataFrame:
+    """Cadastro do tipo 1006 inteiro: uma linha por instituição individual (bancos, IPs,
+    cooperativas, financeiras...). Os valores delas já vêm nos arquivos de valores, com o
+    CNPJ como código. tipo_instituicao usa os códigos do filtro "TI" do IF.data (41 = IP)."""
+    df = _campos(individual, CAMPOS_ENTIDADE_INDIVIDUAL, "individual (1006)").replace({"": None})
+    df["cnpj"] = df["cnpj"].astype(str).str.strip().str.zfill(8)
+    df["cod_conglomerado_prudencial"] = df["cod_conglomerado_prudencial"].map(codigo_conglomerado)
+    df.insert(0, "anomes", anomes)
+    return df.drop_duplicates("cnpj").reset_index(drop=True)
+
+
 def contas_do_relatorio(trel: dict, info: dict[int, dict]) -> dict[str, dict]:
     """Contas (código -> linha do info) das colunas e subcolunas de um relatório.
     Ignora as colunas de cadastro (nome, UF, ...), que têm código de conta < 1000."""

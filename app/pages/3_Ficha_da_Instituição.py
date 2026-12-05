@@ -3,7 +3,8 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from dados import (CINZA, INDICADORES, LARANJA, PRETO, carregar, csv_excel, estilo_grafico,
-                   fmt_brl, fmt_pct, rodape, rotulo_data, tabela_numerica)
+                   fmt_brl, fmt_pct, grafico_lucro_trimestral, rodape, rotulo_data,
+                   tabela_numerica)
 
 st.set_page_config(page_title="Ficha da instituição · RF Analytics", page_icon="📊", layout="wide")
 ind, seg = carregar()
@@ -62,10 +63,9 @@ with col_a:
     st.plotly_chart(estilo_grafico(fig), width="stretch")
 with col_b:
     st.subheader("Lucro líquido por trimestre")
-    cores = [LARANJA if v >= 0 else PRETO for v in h.lucro_liquido_trim.fillna(0)]
-    fig = go.Figure(go.Bar(x=h.data_base, y=h.lucro_liquido_trim / 1e6, marker_color=cores,
-                           name="Lucro do trimestre"))
-    fig.update_yaxes(title_text="R$ milhões")
+    fig, sub = grafico_lucro_trimestral({nome: h[["anomes", "lucro_liquido_trim"]].rename(columns={"lucro_liquido_trim": "valor"})})
+    if sub:
+        st.caption(sub)
     st.plotly_chart(estilo_grafico(fig), width="stretch")
 
 st.subheader("Histórico")

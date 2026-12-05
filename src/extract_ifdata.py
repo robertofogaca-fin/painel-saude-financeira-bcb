@@ -11,6 +11,7 @@ convertidos para o mesmo formato da API (ver src/fonte_site.py). O SQL não muda
 
 Salva em Parquet:
   data/raw/cadastro/cadastro_AAAAMM.parquet
+  data/raw/individual/individual_AAAAMM.parquet  (cadastro de todas as instituições individuais)
   data/raw/valores/<relatorio>/valores_AAAAMM.parquet
   data/raw/manifesto_extracao.csv   (o que foi baixado e quantas linhas)
 
@@ -35,7 +36,7 @@ import pandas as pd
 from config import (CATALOGOS, DATA_INICIAL, ESPERA_BASE_S, HISTORICO, RAW, REF_CONGLOMERADOS,
                     RELATORIOS, SEGMENTO_IP_SITE, SITE_IFDATA, TENTATIVAS, TIMEOUT_S, TIPO_SITE,
                     TIPO_SITE_INDIVIDUAL)
-from fonte_site import (achar_relatorio, contas_do_relatorio, converter_cadastro,
+from fonte_site import (achar_relatorio, contas_do_relatorio, converter_cadastro, converter_individual,
                         converter_valores, indexar_dados)
 
 
@@ -98,15 +99,16 @@ def extrair_do_site(anomes: int, arquivos: list[dict]) -> dict[str, int]:
             raise RuntimeError(f"{anomes}: catálogo sem {nome}")
 
     ref = pd.read_csv(REF_CONGLOMERADOS, dtype=str)
-    cadastro = converter_cadastro(com_retentativa(baixar_arquivo, nomes[cad_prud]),
-                                  com_retentativa(baixar_arquivo, nomes[cad_indiv]),
+    json_indiv = com_retentativa(baixar_arquivo, nomes[cad_indiv])
+    cadastro = converter_cadastro(com_retentativa(baixar_arquivo, nomes[cad_prud]), json_indiv,
                                   anomes, SEGMENTO_IP_SITE, dict(zip(ref.cod_conglomerado, ref.cnpj_lider)))
+    individual = converter_individual(json_indiv, anomes)
     info = {i["id"]: i for i in com_retentativa(baixar_arquivo, nomes[f"info{anomes}.json"])}
     blocos = [com_retentativa(baixar_arquivo, caminho)
               for curto, caminho in sorted(nomes.items()) if curto.startswith(f"dados{anomes}_")]
     valores = indexar_dados(blocos)
 
-    linhas = {"cadastro": len(cadastro)}
+    linhas = {"cadastro": len(cadastro), "individual": len(individual)}
     tabelas = {}
     for apelido, nome_rel in RELATORIOS.items():
         contas = contas_do_relatorio(achar_relatorio(arquivos, nome_rel, TIPO_SITE), info)
@@ -118,6 +120,7 @@ def extrair_do_site(anomes: int, arquivos: list[dict]) -> dict[str, int]:
 
     # grava só no fim, para nunca deixar uma data-base pela metade
     salvar(cadastro, RAW / "cadastro" / f"cadastro_{anomes}.parquet")
+    salvar(individual, RAW / "individual" / f"individual_{anomes}.parquet")
     for apelido, df in tabelas.items():
         salvar(df, RAW / "valores" / apelido / f"valores_{anomes}.parquet")
     return linhas
@@ -158,7 +161,8 @@ def extrair(force: bool, recentes: int = 0) -> pd.DataFrame:
     for pos, anomes in enumerate(datas):
         refazer = force or pos < recentes
         cad = RAW / "cadastro" / f"cadastro_{anomes}.parquet"
-        existe = cad.exists() and cadastro_atual(cad) and all(
+        existe = cad.exists() and cadastro_atual(cad) and (
+            RAW / "individual" / f"individual_{anomes}.parquet").exists() and all(
             (RAW / "valores" / a / f"valores_{anomes}.parquet").exists() for a in RELATORIOS)
         if existe and not refazer:
             log(f"{anomes} já existe")

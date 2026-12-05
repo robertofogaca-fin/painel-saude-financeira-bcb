@@ -152,6 +152,42 @@ def carregar_sistema() -> tuple[pd.DataFrame, pd.DataFrame] | None:
     return sis, grp
 
 
+@st.cache_data
+def carregar_entidades() -> pd.DataFrame | None:
+    """Empresas com balanço e DRE resumidos, nas duas visões (mart_entidades)."""
+    arq = APP_DATA / "mart_entidades.parquet"
+    if not arq.exists():
+        return None
+    ent = pd.read_parquet(arq)
+    ent["nome"] = _nome_curto(ent["nome"].fillna(ent["cod"]))
+    ent["rotulo"] = ent["nome"] + " · " + ent["visao"].str.lower()
+    repetido = ent.duplicated(["anomes", "rotulo"], keep=False)   # nomes iguais: mostra o código
+    ent.loc[repetido, "rotulo"] = ent["rotulo"] + " (" + ent["cod"] + ")"
+    return ent
+
+
+@st.cache_data
+def carregar_demonstrativos(codigos: tuple[str, ...]) -> pd.DataFrame:
+    """Balanço e DRE resumidos só das empresas pedidas: lê do Parquet apenas essas linhas,
+    para o app continuar leve com todas as empresas do sistema disponíveis."""
+    arq = APP_DATA / "mart_demonstrativos.parquet"
+    if not codigos or not arq.exists():
+        return pd.DataFrame()
+    return pd.read_parquet(arq, filters=[("cod", "in", list(codigos))])
+
+
+@st.cache_data
+def carregar_ip_individual() -> pd.DataFrame | None:
+    """IPs na visão individual (mart_ip_individual)."""
+    arq = APP_DATA / "mart_ip_individual.parquet"
+    if not arq.exists():
+        return None
+    ip = pd.read_parquet(arq)
+    ip["data_base"] = pd.to_datetime(ip["data_base"])
+    ip["nome_conglomerado"] = _nome_curto(ip["nome_conglomerado"].fillna("–"))
+    return ip
+
+
 def rotulo_data(anomes: int) -> str:
     return f"{anomes % 100:02d}/{anomes // 100}"
 
@@ -189,6 +225,269 @@ def estilo_grafico(fig, altura: int = 380):
     fig.update_xaxes(showgrid=False, linecolor=CINZA_CLARO)
     fig.update_yaxes(gridcolor="#EEEEEE", zeroline=False)
     return fig
+
+
+def _num(v: float, casas: int = 1) -> str:
+    return f"{v:,.{casas}f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+CRESC_12M = {"ativo_total": "cresc_ativo_12m",
+             "conta_pagamento_prepaga": "cresc_conta_pagamento_12m"}
+
+
+def nome_curto_ip(s: pd.Series) -> pd.Series:
+    """Razão social da IP sem o tipo e a forma jurídica, para gráficos e rankings:
+    "PICPAY INSTITUIÇÃO DE PAGAMENTO S.A." -> "PICPAY"."""
+    curto = (s.str.replace(r"(?i)\s*-?\s*INSTITUI[ÇC][ÃA]O DE PAGAMENTOS?\b", "", regex=True)
+              .str.replace(r"(?i)\b(S\.?/?A\.?|LTDA\.?|EIRELI)(?=\s|$)", "", regex=True)
+              .str.replace(r"\s*-\s*$", "", regex=True)
+              .str.replace(r"\s{2,}", " ", regex=True).str.strip(" .-"))
+    return curto.where(curto.str.len() > 0, s)
+
+
+def ranking_html(d: pd.DataFrame, valor: str = "ativo_total", n: int = 10, divisor: float = 1e9,
+                 rotulo_resto: str = "Outras") -> str:
+    """Ranking das n maiores: posição, nome, barra proporcional, valor, % do total de d (o
+    segmento inteiro, e não só das n maiores), % acumulado e crescimento em 12 meses. A líder
+    fica em laranja; uma última linha reúne as demais. O acumulado mostra a concentração sem
+    precisar de outro gráfico."""
+    d = d.dropna(subset=[valor]).sort_values(valor, ascending=False)
+    total, top = d[valor].sum(), d.head(n)
+    if not len(top) or total <= 0:
+        return ""
+    col_cresc = CRESC_12M.get(valor)
+    com_cresc = col_cresc in top
+    cresc = top[col_cresc] if com_cresc else pd.Series([None] * len(top), index=top.index)
+    maior = top[valor].iloc[0]
+    grade = ("display:grid;grid-template-columns:26px minmax(0,1.3fr) minmax(0,1fr) 64px 44px "
+             f"48px{' 58px' if com_cresc else ''};align-items:center;gap:8px;padding:6px 0;"
+             "border-bottom:1px solid rgba(128,128,128,.25)")
+    discreto = "text-align:right;opacity:.7;font-size:13px;font-variant-numeric:tabular-nums"
+    html = ['<div translate="no" class="notranslate" style="font-family:Arial,sans-serif;font-size:14px">',
+            f'<div style="{grade};font-size:12px;opacity:.7;border-bottom-color:rgba(128,128,128,.5)">'
+            '<span></span><span>Instituição</span><span></span><span style="text-align:right">Valor</span>'
+            '<span style="text-align:right">% seg.</span><span style="text-align:right">Acum.</span>'
+            + ('<span style="text-align:right">12 meses</span>' if com_cresc else '') + '</div>']
+    acum = 0.0
+    for i, (nome, v, c) in enumerate(zip(top["nome"], top[valor], cresc), 1):
+        acum += v
+        lider = i == 1
+        cor = LARANJA if lider else "#B4B2A9"
+        if pd.isna(c):
+            txt_c = '<span style="opacity:.6">–</span>'
+        else:
+            cor_c = "#1D7A46" if c >= 0 else "#B3261E"
+            txt_c = f'<span style="color:{cor_c}">{"+" if c > 0.005 else ""}{c:.0%}</span>'
+        html.append(
+            f'<div style="{grade}">'
+            f'<span style="font-size:17px;color:{LARANJA if lider else "#8C8C8C"};text-align:center;'
+            f'font-weight:600">{i}</span>'
+            f'<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="{nome}">{nome}</span>'
+            '<div style="height:10px;background:rgba(128,128,128,.15);border-radius:4px;overflow:hidden">'
+            f'<div style="height:100%;width:{max(0.5, v / maior * 100):.1f}%;background:{cor};'
+            'border-radius:4px"></div></div>'
+            f'<span style="text-align:right;font-weight:600;font-variant-numeric:tabular-nums">'
+            f'{_num(v / divisor, 1 if divisor >= 1e9 else 0)}</span>'
+            f'<span style="{discreto}">{v / total:.0%}</span>'
+            f'<span style="{discreto}">{acum / total:.0%}</span>'
+            + (f'<span style="text-align:right;font-size:13px">{txt_c}</span>' if com_cresc else '')
+            + '</div>')
+    if len(d) > n:
+        resto = d[valor].iloc[n:].sum()
+        html.append(
+            f'<div style="{grade};opacity:.75"><span></span>'
+            f'<span>{rotulo_resto} {len(d) - n}</span>'
+            '<div style="height:10px;background:rgba(128,128,128,.15);border-radius:4px;overflow:hidden">'
+            f'<div style="height:100%;width:{max(0.5, min(100, resto / maior * 100)):.1f}%;'
+            'background:#D3D1C7;border-radius:4px"></div></div>'
+            f'<span style="text-align:right;font-variant-numeric:tabular-nums">{_num(resto / divisor, 1 if divisor >= 1e9 else 0)}</span>'
+            f'<span style="{discreto}">{resto / total:.0%}</span>'
+            f'<span style="{discreto}">100%</span>' + ('<span></span>' if com_cresc else '') + '</div>')
+    html.append("</div>")
+    return "".join(html)
+
+
+VERDE, AMBAR, VERMELHO = "#1D7A46", "#C98A00", "#B3261E"
+
+
+def cobertura_html(cob: pd.DataFrame, n: int = 10, lo: float = 0.5, hi: float = 1.5) -> str:
+    """Halteres da cobertura do saldo pré-pago das n IPs com maior saldo: ponto vazio = mínima,
+    cheio = máxima, cor pelo status (cobre na mínima, só na máxima, abaixo de 95%). A faixa
+    cinza marca a tolerância de 95% a 100%. Valores fora da escala ficam presos na borda com
+    uma seta, e o rótulo mostra sempre o valor real."""
+    top = cob.dropna(subset=["cobertura_min", "cobertura_max"]).nlargest(n, "prepago_ip")
+    if top.empty:
+        return ""
+    W, L, R, T, rh = 680, 160, 100, 14, 32
+    H = T + len(top) * rh + 26
+    x = lambda v: L + (max(lo, min(hi, v)) - lo) / (hi - lo) * (W - L - R)
+    def cor(mn, mx):
+        return VERDE if mn >= 1 else (AMBAR if mx >= 0.95 else VERMELHO)
+    def pct(v):
+        return "acima de 200%" if v > 2 else f"{v:.0%}"
+    alto = T - 6 + len(top) * rh
+    svg = [f'<svg viewBox="0 0 {W} {H}" width="100%" role="img" '
+           'aria-label="Cobertura mínima e máxima do saldo pré-pago das maiores IPs" '
+           'style="font-family:Arial,sans-serif;color:inherit">',
+           f'<rect x="{x(.95):.1f}" y="{T - 6}" width="{x(1) - x(.95):.1f}" height="{alto - T + 6}" '
+           'fill="currentColor" fill-opacity=".07"/>']
+    passo = 0.1 if hi - lo <= 1.2 else 0.25
+    t = lo
+    while t <= hi + 1e-9:
+        cem = abs(t - 1) < 1e-9
+        svg.append(f'<line x1="{x(t):.1f}" x2="{x(t):.1f}" y1="{T - 6}" y2="{alto}" stroke="currentColor" '
+                   f'stroke-opacity="{.55 if cem else .12}"{" stroke-dasharray=\"4 3\"" if cem else ""}/>'
+                   f'<text x="{x(t):.1f}" y="{H - 6}" text-anchor="middle" font-size="11" '
+                   f'fill="currentColor" fill-opacity=".6">{t:.0%}</text>')
+        t += passo
+    for i, r in enumerate(top.itertuples()):
+        y = T + i * rh + 8
+        c = cor(r.cobertura_min, r.cobertura_max)
+        x1, x2 = x(r.cobertura_min), x(r.cobertura_max)
+        nome = r.nome if len(r.nome) <= 22 else r.nome[:21] + "…"
+        svg.append(f'<g><title>{r.nome}: mínima {pct(r.cobertura_min)}, máxima {pct(r.cobertura_max)}</title>'
+                   f'<text x="{L - 22}" y="{y + 4}" text-anchor="end" font-size="12" fill="currentColor">{nome}</text>'
+                   f'<line x1="{x1:.1f}" x2="{x2:.1f}" y1="{y}" y2="{y}" stroke="{c}" stroke-width="3" '
+                   'stroke-linecap="round"/>')
+        for v, xv in ((r.cobertura_min, x1), (r.cobertura_max, x2)):
+            if v > hi:
+                svg.append(f'<path d="M{xv + 8:.1f} {y - 5} L{xv + 15:.1f} {y} L{xv + 8:.1f} {y + 5} Z" fill="{c}"/>')
+            elif v < lo:
+                svg.append(f'<path d="M{xv - 8:.1f} {y - 5} L{xv - 15:.1f} {y} L{xv - 8:.1f} {y + 5} Z" fill="{c}"/>')
+        svg.append(f'<circle cx="{x1:.1f}" cy="{y}" r="5" fill="white" stroke="{c}" stroke-width="2"/>'
+                   f'<circle cx="{x2:.1f}" cy="{y}" r="5" fill="{c}"/>')
+        rot = pct(r.cobertura_min) if round(r.cobertura_min, 2) == round(r.cobertura_max, 2) else \
+            f"{pct(r.cobertura_min)} – {pct(r.cobertura_max)}"
+        svg.append(f'<text x="{W - R + 22}" y="{y + 4}" font-size="11" fill="currentColor" '
+                   f'fill-opacity=".7">{rot.replace("acima de ", "&gt;")}</text></g>')
+    svg.append("</svg>")
+    legenda = "".join(
+        f'<span style="display:inline-flex;align-items:center;gap:5px;margin-right:16px">'
+        f'<span style="width:10px;height:10px;border-radius:2px;background:{c}"></span>{t}</span>'
+        for c, t in ((VERDE, "Cobre na mínima"), (AMBAR, "Cobre só na máxima"),
+                     (VERMELHO, "Abaixo de 95%")))
+    return (f'<div translate="no" class="notranslate" style="font-family:Arial,sans-serif"><div style="font-size:12px;opacity:.75;'
+            f'margin-bottom:4px">{legenda}</div>{"".join(svg)}</div>')
+
+
+def rotulo_tri(anomes: int) -> str:
+    """202606 -> 2T26."""
+    return f"{(anomes % 100) // 3}T{str(anomes // 100)[2:]}"
+
+
+def _unidade(valores) -> tuple[float, str]:
+    m = pd.Series(valores, dtype="float64").abs().max()
+    if pd.notna(m) and m >= 1e9:
+        return 1e9, "R$ bilhões"
+    if pd.notna(m) and m >= 1e6:
+        return 1e6, "R$ milhões"
+    return 1e3, "R$ mil"
+
+
+def grafico_trimestral(series: dict[str, pd.DataFrame], media: bool = True,
+                       destaque: int | None = None):
+    """Barras por trimestre (lucro, saldo...). series: nome -> DataFrame com anomes e valor.
+    Eixo em trimestres (1T25...), valor em cima das barras e unidade escolhida pelo tamanho.
+    Uma empresa: anteriores em cinza, último trimestre em laranja, prejuízo em vermelho e a
+    média dos últimos 4 trimestres tracejada (media=False para saldos). destaque: o trimestre
+    em laranja e base do subtítulo (padrão: o último). Várias: cada uma na sua cor, com os trimestres
+    anteriores mais claros e o último cheio. Devolve (figura, subtítulo)."""
+    import plotly.graph_objects as go
+    series = {n: d.dropna(subset=["valor"]).sort_values("anomes") for n, d in series.items()}
+    series = {n: d for n, d in series.items() if len(d)}
+    fig = go.Figure()
+    if not series:
+        return fig, ""
+    todos = pd.concat(series.values())
+    div, unidade = _unidade(todos["valor"])
+    ordem = [rotulo_tri(a) for a in sorted(todos["anomes"].unique())]
+    ultimo = destaque if destaque in set(todos["anomes"]) else todos["anomes"].max()
+    uma = len(series) == 1
+    rotulos = len(series) <= 2
+    for i, (nome, d) in enumerate(series.items()):
+        x = [rotulo_tri(a) for a in d["anomes"]]
+        y = d["valor"] / div
+        if uma:
+            cores = [VERMELHO if v < 0 else (LARANJA if a == ultimo else "#B4B2A9")
+                     for a, v in zip(d["anomes"], d["valor"])]
+            opac = None
+        else:
+            cores = PALETA[i % len(PALETA)]
+            opac = [1 if a == d["anomes"].max() else 0.45 for a in d["anomes"]]
+        fig.add_bar(x=x, y=y, name=nome, marker=dict(color=cores, opacity=opac),
+                    text=[_num(v, 1 if abs(v) < 100 else 0) for v in y] if rotulos else None, textposition="outside",
+                    textfont=dict(size=11, color=PRETO), cliponaxis=False,
+                    hovertemplate=f"{nome}<br>%{{x}}: R$ %{{y:,.1f}} {unidade[3:]}<extra></extra>")
+        if uma and media and len(d) >= 4:
+            mm = d["valor"].rolling(4).mean() / div
+            fig.add_scatter(x=x, y=mm, mode="lines", name="Média dos últimos 4 trimestres",
+                            line=dict(color="#444441", width=2, dash="dash"),
+                            hovertemplate="Média 4 tri: R$ %{y:,.1f}<extra></extra>")
+    fig.update_layout(barmode="group", bargap=0.25, showlegend=not uma or len(fig.data) > 1)
+    fig.update_xaxes(type="category", categoryorder="array", categoryarray=ordem)
+    fig.update_yaxes(title_text=unidade, tickformat=",.1f" if div == 1e9 else ",.0f")
+    subtitulo = ""
+    if uma:
+        d = next(iter(series.values()))
+        atual = d[d["anomes"] <= ultimo].iloc[-1]
+        ant = d[d["anomes"] == atual["anomes"] - 100]
+        subtitulo = f"{rotulo_tri(int(atual['anomes']))}: {fmt_brl(atual['valor'])}"
+        if len(ant) and ant["valor"].iloc[0] > 0 and atual["valor"] > 0:
+            var = atual["valor"] / ant["valor"].iloc[0] - 1
+            subtitulo += (f" · {'+' if var >= 0 else ''}{fmt_pct(var, 0)} contra o "
+                          f"{rotulo_tri(int(ant['anomes'].iloc[0]))}")
+        if media and len(d) >= 4:
+            subtitulo += " · linha tracejada: média dos últimos 4 trimestres"
+    return fig, subtitulo
+
+
+
+
+grafico_lucro_trimestral = grafico_trimestral
+
+
+def grafico_indice_segmentos(grp: pd.DataFrame, destaque: str, ate: int | None = None):
+    """Ativo de cada segmento em base 100 na primeira data-base, até a data escolhida. O
+    segmento em destaque em laranja, o sistema todo em preto tracejado, os demais em cinza,
+    cada linha com o nome e o índice final na ponta. Devolve (figura, data-base da base)."""
+    import plotly.graph_objects as go
+    ev = grp if ate is None else grp[grp["anomes"] <= ate]
+    piv = ev.pivot_table(index="anomes", columns="grupo", values="ativo_total_grupo").sort_index()
+    piv = piv.dropna(axis=1, how="any")
+    base = int(piv.index[0])
+    idx = piv / piv.iloc[0] * 100
+    x = [rotulo_tri(int(a)) for a in idx.index]
+    fig = go.Figure()
+    finais = []
+    ordem = sorted(idx.columns, key=lambda g: (g == destaque, g == "Todo o sistema"))
+    for g in ordem:
+        if g == destaque:
+            cor, larg, traco = LARANJA, 3.5, None
+        elif g == "Todo o sistema":
+            cor, larg, traco = PRETO, 2, "dash"
+        else:
+            cor, larg, traco = "#B4B2A9", 1.5, None
+        fig.add_scatter(x=x, y=idx[g], mode="lines", name=g, line=dict(color=cor, width=larg, dash=traco),
+                        hovertemplate=f"{g}<br>%{{x}}: %{{y:.0f}}<extra></extra>")
+        finais.append([g, float(idx[g].iloc[-1]), cor, g in (destaque, "Todo o sistema")])
+    # rótulos na ponta, afastados para não se sobreporem
+    finais.sort(key=lambda f: f[1])
+    faixa = max(1.0, (idx.max().max() - idx.min().min()))
+    passo = faixa * 0.065
+    pos = []
+    for f in finais:
+        y = f[1] if not pos or f[1] - pos[-1] >= passo else pos[-1] + passo
+        pos.append(y)
+    for f, y in zip(finais, pos):
+        fig.add_annotation(x=x[-1], y=y, text=f"{f[0]} {f[1]:.0f}", xanchor="left", xshift=8,
+                           showarrow=False, font=dict(size=11, color=f[2] if f[3] else "#6F6E69"),
+                           yanchor="middle")
+    fig.add_hline(y=100, line_color="#D9D9D9", line_width=1)
+    estilo_grafico(fig)
+    fig.update_layout(showlegend=False, margin=dict(l=10, r=190, t=20, b=10))
+    fig.update_xaxes(type="category")
+    fig.update_yaxes(title_text="Índice (base 100)")
+    return fig, base
 
 
 def rodape() -> None:

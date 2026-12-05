@@ -167,6 +167,18 @@ table.ips tr:last-child td{border-bottom:0}
 .alerta{display:inline-block;font-size:.74rem;padding:2px 8px;border-radius:999px;background:var(--accent-2);color:var(--accent);margin:2px 0 0 4px}
 .nc{color:var(--muted);font-size:.8rem}
 #g-alertas{height:340px}
+.rk{display:grid;grid-template-columns:26px minmax(0,1.3fr) minmax(0,1fr) 64px 46px 50px 62px;align-items:center;gap:10px;padding:7px 4px;border-bottom:1px solid var(--line);font-size:.92rem}
+.rk .n{text-align:center;color:var(--muted);font-weight:600}.rk.lider .n{color:var(--accent)}
+.rk .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rk .t{height:9px;border-radius:4px;background:color-mix(in srgb,var(--muted) 18%,transparent);overflow:hidden}
+.rk .f{height:100%;border-radius:4px;background:color-mix(in srgb,var(--muted) 55%,transparent)}.rk.lider .f{background:var(--accent)}
+.rk.resto{color:var(--muted)}.rk.resto .f{background:color-mix(in srgb,var(--muted) 28%,transparent)}
+.rk .v{text-align:right;font-weight:600;font-variant-numeric:tabular-nums}.rk .p{text-align:right;color:var(--muted);font-size:.84rem;font-variant-numeric:tabular-nums}
+.rk.cab{font-size:.76rem;color:var(--muted);border-bottom-color:color-mix(in srgb,var(--muted) 50%,transparent)}.rk.cab span:nth-child(n+4){text-align:right}
+.rk .c{text-align:right;font-size:.84rem;font-variant-numeric:tabular-nums}.rk .c.up{color:#1D7A46}.rk .c.dn{color:#B3261E}
+@media (prefers-color-scheme:dark){.rk .c.up{color:#5CC98A}.rk .c.dn{color:#F08A80}}
+@media(max-width:640px){.rk{grid-template-columns:22px minmax(0,1fr) 58px 42px 46px 54px}.rk .t{display:none}}
+#ranking{margin:8px 0 10px}
 @media(max-width:640px){.graficos{grid-template-columns:1fr}.grafico .plot{height:260px}.grafico #g-alertas{height:380px}}
 </style>
 </head>
@@ -187,9 +199,12 @@ table.ips tr:last-child td{border-bottom:0}
 <h2>O segmento em <span id="t-ultima"></span></h2>
 <div class="kpis" id="kpis"></div>
 <div class="graficos">
+  <div class="grafico"><h3>Quem são as 10 maiores</h3><p>Ativo total em R$ bilhões, participação no segmento, participação acumulada e crescimento do ativo em 12 meses</p><div id="ranking" translate="no"></div></div>
+</div>
+<div class="graficos">
   <div class="grafico"><h3>Ativo total do segmento</h3><p>Soma dos conglomerados liderados por IPs, em R$ bilhões</p><div class="plot" id="g-ativo"></div></div>
   <div class="grafico"><h3>Solidez e rentabilidade</h3><p>Medianas do segmento: Índice de Basileia e ROE de 12 meses</p><div class="plot" id="g-medianas"></div></div>
-  <div class="grafico"><h3>Concentração</h3><p>Participação dos 5 maiores no ativo do segmento</p><div class="plot" id="g-top5"></div></div>
+  <div class="grafico"><h3>Concentração ao longo do tempo</h3><p>Participação dos 5 maiores no ativo do segmento</p><div class="plot" id="g-top5"></div></div>
   <div class="grafico"><h3>Alertas ao longo do tempo</h3><p>Número de conglomerados em cada situação</p><div class="plot" id="g-alertas"></div></div>
   <div class="grafico"><h3>Saldo de contas pré-pagas</h3><p>Soma do segmento, em R$ bilhões (dado disponível a partir de 03/2025)</p><div class="plot" id="g-conta"></div></div>
 </div>
@@ -252,6 +267,28 @@ const kpis = [
 ];
 document.getElementById('kpis').innerHTML = kpis.map(([v, t, d]) =>
   `<div class="kpi"><b class="${d ? 'destaque' : ''}">${v}</b><span>${t}</span></div>`).join('');
+
+// Quem são as maiores: ranking com participação, acumulado (mostra a concentração) e
+// crescimento em 12 meses. Percentuais sobre o ativo de todo o segmento, e não só das 10 maiores
+const esc = t => String(t).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+const ordenadas = D.tabela.filter(t => t.ativo != null).sort((a, b) => b.ativo - a.ativo);
+const totalAtivo = ordenadas.reduce((s, t) => s + t.ativo, 0);
+const maiores = ordenadas.slice(0, 10).map(t => ({nome: t.nome, v: t.ativo, c: t.cresc}));
+if (ordenadas.length > 10) maiores.push({nome: `Outras ${ordenadas.length - 10} IPs`, v: totalAtivo - maiores.reduce((s, t) => s + t.v, 0), resto: true});
+const parte = v => Math.round(v / totalAtivo * 100) + '%';
+const cresc = c => c == null ? '<span class="c">–</span>' :
+  `<span class="c ${c >= 0 ? 'up' : 'dn'}">${c >= 0 ? '+' : ''}${Math.round(c * 100)}%</span>`;
+let acum = 0;
+document.getElementById('ranking').innerHTML =
+  '<div class="rk cab"><span></span><span>Instituição</span><span class="t" style="background:none"></span>' +
+  '<span>Ativo</span><span>% seg.</span><span>Acum.</span><span>12 meses</span></div>' +
+  maiores.map((t, i) => {
+    acum += t.v;
+    return `<div class="rk${i === 0 ? ' lider' : ''}${t.resto ? ' resto' : ''}"><span class="n">${t.resto ? '' : i + 1}</span>` +
+      `<span class="nm" title="${esc(t.nome)}">${esc(t.nome)}</span><div class="t"><div class="f" style="width:${Math.min(100, Math.max(0.5, t.v / maiores[0].v * 100)).toFixed(1)}%"></div></div>` +
+      `<span class="v">${nf(t.v / 1e9)}</span><span class="p">${parte(t.v)}</span><span class="p">${t.resto ? '100%' : parte(acum)}</span>` +
+      (t.resto ? '<span></span>' : cresc(t.c)) + '</div>';
+  }).join('');
 
 // Gráficos: cores lidas do CSS do site (acompanham o modo claro e escuro)
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();

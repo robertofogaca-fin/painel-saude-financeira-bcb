@@ -52,7 +52,8 @@ def _valores(anomes, relatorio, i):
     else:
         itens = [("Despesas de Pessoal \n(o)", -5), ("Despesas Administrativas \n(p)", -5)]
     linhas = []
-    for cod in ("CP_A", "CP_X"):
+    # IP_B: valores da visão individual (IP dentro do conglomerado do banco)
+    for cod in ("CP_A", "CP_X") + (("IP_B",) if relatorio == "resumo" else ()):
         for nome, saldo in itens:
             linhas.append({**base, "CodInst": cod, "NomeColuna": nome, "Saldo": float(saldo)})
     # simula a duplicação que a API devolveu em 202509
@@ -82,6 +83,19 @@ def _cosif(raw):
             pasta / f"cosif_{am}.parquet")
 
 
+def _individual(raw, anomes):
+    # cadastro individual: tipo 41 = IP, 8 = banco múltiplo
+    pasta = raw / "individual"
+    pasta.mkdir(exist_ok=True)
+    pd.DataFrame({
+        "anomes": anomes, "cnpj": ["IP_A", "IP_B", "BANCO_X"],
+        "nome": ["IP A S.A.", "IP B S.A.", "BANCO X S.A."], "tcb": ["n4", "n4", "b1"],
+        "tipo_instituicao": ["41", "41", "8"], "uf": "SP", "municipio": "São Paulo",
+        "segmento_prudencial": ["S5", "S5", "S3"], "cod_conglomerado_prudencial": ["CP_A", "CP_X", "CP_X"],
+        "nome_conglomerado_prudencial": ["A IP - PRUDENCIAL", "BANCO X - PRUDENCIAL", "BANCO X - PRUDENCIAL"],
+    }).to_parquet(pasta / f"individual_{anomes}.parquet")
+
+
 def _montar(tmp_path_factory, com_linhas_conglomerado=True, com_cosif=True):
     raw = tmp_path_factory.mktemp("raw")
     if com_cosif:
@@ -94,6 +108,7 @@ def _montar(tmp_path_factory, com_linhas_conglomerado=True, com_cosif=True):
         if not com_linhas_conglomerado:
             cad = cad[cad["Td"] == "I"]
         cad.to_parquet(raw / "cadastro" / f"cadastro_{am}.parquet")
+        _individual(raw, am)
         for rel in ("resumo", "capital", "dre"):
             pasta = raw / "valores" / rel
             pasta.mkdir(parents=True, exist_ok=True)
@@ -208,3 +223,21 @@ def test_comparativo_por_grupo(con):
                  "WHERE anomes = 202503 ORDER BY grupo").values.tolist()
     assert m == [["Bancos", 1, 1400.0], ["Instituições de pagamento", 1, 1400.0],
                  ["Todo o sistema", 2, 2800.0]]
+
+
+def test_demonstrativos_nas_duas_visoes(con):
+    d = _df(con, "SELECT visao, cod, valor, valor_trimestre, valor_12m FROM mart_demonstrativos "
+                 "WHERE anomes = 202503 AND item = 'Ativo total' ORDER BY visao, cod")
+    assert d[["visao", "cod"]].values.tolist() == [["Conglomerado", "CP_A"], ["Conglomerado", "CP_X"],
+                                                   ["Individual", "IP_B"]]
+    assert (d["valor"] == 1400).all() and (d["valor_12m"] == 1400).all()   # saldo: igual nas três
+
+
+def test_lucro_trimestral_e_12m_da_ip_individual(con):
+    r = _df(con, "SELECT anomes, nome_conglomerado, lucro_liquido_trim, lucro_12m, roe_12m, "
+                 "lidera_conglomerado FROM mart_ip_individual WHERE cnpj = 'IP_B' ORDER BY anomes")
+    assert r["lucro_liquido_trim"].tolist() == [10, 15, 12, 18, 11]
+    assert r["lucro_12m"].iloc[-1] == 56
+    assert r["roe_12m"].iloc[-1] == pytest.approx(56 / 200)
+    assert not r["lidera_conglomerado"].any()          # IP_B está no conglomerado do banco
+    assert r["nome_conglomerado"].iloc[-1] == "BANCO X - PRUDENCIAL"

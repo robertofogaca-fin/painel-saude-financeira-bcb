@@ -46,3 +46,8 @@ SELECT DISTINCT
     conta,
     saldo
 FROM {cosif};
+
+-- Cadastro individual (tipo 1006): todas as instituições, com o CNPJ como código. Os valores
+-- delas já estão em stg_valores (os arquivos de valores do IF.data trazem as duas visões)
+CREATE OR REPLACE TABLE stg_individual AS
+SELECT DISTINCT * FROM read_parquet('{raw}/individual/*.parquet', union_by_name = true);

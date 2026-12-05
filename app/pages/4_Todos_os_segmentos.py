@@ -1,12 +1,11 @@
 """Todo o sistema financeiro, por grupo do líder do conglomerado: bancos, cooperativas,
 IPs, SCDs e SEPs, financeiras, corretoras e distribuidoras."""
 import pandas as pd
-import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
 from dados import (CINZA, GRUPOS, LARANJA, PRETO, carregar_sistema, estilo_grafico, fmt_brl,
-                   fmt_pct, rodape, rotulo_data)
+                   fmt_pct, grafico_indice_segmentos, ranking_html, rodape, rotulo_data)
 
 st.set_page_config(page_title="Todos os segmentos · RF Analytics", page_icon="📊", layout="wide")
 
@@ -71,20 +70,18 @@ with col_a:
     st.plotly_chart(estilo_grafico(fig), width="stretch")
 with col_b:
     st.subheader("10 maiores por ativo")
-    top = d.nlargest(10, "ativo_total").sort_values("ativo_total")
-    fig = px.bar(top.assign(ativo_bi=top["ativo_total"] / 1e9), x="ativo_bi", y="nome",
-                 orientation="h", color_discrete_sequence=[LARANJA],
-                 labels={"ativo_bi": "Ativo total (R$ bilhões)", "nome": ""})
-    st.plotly_chart(estilo_grafico(fig), width="stretch")
+    st.caption("Ativo total em R$ bilhões, % do ativo do segmento escolhido, % acumulado e "
+               "crescimento do ativo em 12 meses")
+    st.html(ranking_html(d, rotulo_resto="Outras"))
 
 col_c, col_d = st.columns(2)
 with col_c:
-    st.subheader("Ativo total por segmento")
-    ev = grp[grp["grupo"] != "Todo o sistema"].sort_values("anomes")
-    fig = px.area(ev.assign(bi=ev["ativo_total_grupo"] / 1e9), x="data_base", y="bi", color="grupo",
-                  labels={"bi": "R$ bilhões", "data_base": "", "grupo": ""},
-                  category_orders={"grupo": grupos})
-    st.plotly_chart(estilo_grafico(fig), width="stretch")
+    st.subheader("Crescimento do ativo por segmento")
+    fig, base = grafico_indice_segmentos(grp, grupo, ate=anomes)
+    st.caption(f"Ativo total em base 100 na data-base {rotulo_data(base)}: mostra quem cresce mais "
+               "rápido, sem que os bancos, muito maiores, achatem os demais. O segmento escolhido "
+               "fica em laranja e o sistema todo em preto tracejado.")
+    st.plotly_chart(fig, width="stretch")
 with col_d:
     st.subheader("Concentração e alertas")
     st.metric("Participação dos 5 maiores no ativo do segmento", fmt_pct(linha.participacao_top5))

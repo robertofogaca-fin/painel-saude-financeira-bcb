@@ -1,11 +1,11 @@
 """Página inicial: visão geral do segmento de instituições de pagamento."""
 import pandas as pd
-import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
 from dados import (GLOSSARIO, INDICADORES, LARANJA, PRETO, CINZA, carregar, estilo_grafico,
-                   fmt_brl, fmt_pct, rodape, rotulo_data)
+                   cobertura_html, fmt_brl, fmt_pct, grafico_trimestral, ranking_html, rodape,
+                   rotulo_data)
 
 st.set_page_config(page_title="Saúde Financeira das IPs · RF Analytics", page_icon="📊",
                    layout="wide")
@@ -43,12 +43,9 @@ st.plotly_chart(estilo_grafico(fig), width="stretch")
 col_a, col_b = st.columns(2)
 with col_a:
     st.subheader("10 maiores por ativo")
-    top = d.nlargest(10, "ativo_total").sort_values("ativo_total")
-    top = top.assign(ativo_bi=top["ativo_total"] / 1e9)
-    fig = px.bar(top, x="ativo_bi", y="nome", orientation="h",
-                 color_discrete_sequence=[LARANJA],
-                 labels={"ativo_bi": "Ativo total (R$ bilhões)", "nome": ""})
-    st.plotly_chart(estilo_grafico(fig), width="stretch")
+    st.caption("Ativo total em R$ bilhões, % do ativo de todo o segmento, % acumulado e "
+               "crescimento do ativo em 12 meses")
+    st.html(ranking_html(d, rotulo_resto="Outras"))
 with col_b:
     st.subheader("Concentração do segmento")
     total = d["ativo_total"].sum()
@@ -75,18 +72,15 @@ if "conta_pagamento_prepaga" in d and d["conta_pagamento_prepaga"].notna().any()
     m3.metric("Participação da maior", fmt_pct(cp["conta_pagamento_prepaga"].max() / total_cp))
     g1, g2 = st.columns(2)
     with g1:
-        top_cp = cp.nlargest(10, "conta_pagamento_prepaga").sort_values("conta_pagamento_prepaga")
-        fig = px.bar(top_cp.assign(bi=top_cp["conta_pagamento_prepaga"] / 1e9), x="bi", y="nome",
-                     orientation="h", color_discrete_sequence=[LARANJA],
-                     labels={"bi": "Saldo em contas pré-pagas (R$ bilhões)", "nome": ""})
-        st.plotly_chart(estilo_grafico(fig), width="stretch")
+        st.caption("10 maiores saldos em R$ bilhões, % do saldo de todo o segmento, % acumulado "
+                   "e crescimento do saldo em 12 meses")
+        st.html(ranking_html(cp, valor="conta_pagamento_prepaga", rotulo_resto="Outras"))
     with g2:
-        ev = seg.dropna(subset=["conta_pagamento_segmento"]).sort_values("anomes")
-        fig = go.Figure()
-        fig.add_bar(x=ev.data_base, y=ev.conta_pagamento_segmento / 1e9, marker_color=LARANJA,
-                    name="Saldo em contas pré-pagas")
-        fig.update_yaxes(title_text="R$ bilhões")
-        fig.update_xaxes(tickvals=ev.data_base, ticktext=ev.data_base.dt.strftime("%m/%Y"))
+        ev = seg[["anomes", "conta_pagamento_segmento"]].rename(
+            columns={"conta_pagamento_segmento": "valor"})
+        fig, sub = grafico_trimestral({"Saldo em contas pré-pagas": ev}, media=False,
+                                      destaque=anomes)
+        st.caption(f"Saldo do segmento por trimestre · {sub}")
         st.plotly_chart(estilo_grafico(fig), width="stretch")
 else:
     st.info("Disponível a partir da data-base 03/2025.")
@@ -106,23 +100,15 @@ if len(cob):
     k1.metric("Mínima de 100% ou mais", f"{int((cob['cobertura_min'] >= 1).sum())} de {len(cob)}")
     k2.metric("95% ou mais só na leitura máxima", f"{len(so_ampliada)}")
     k3.metric("Abaixo de 95% até na máxima", f"{len(abaixo)}")
-    TETO = 2.0   # a Conta PI também guarda a liquidez do Pix: acima de 200% o gráfico corta
-    top = cob.nlargest(10, "prepago_ip").sort_values("prepago_ip")
-    fig = go.Figure()
-    fig.add_bar(y=top["nome"], x=top["cobertura_max"].clip(upper=TETO) - top["cobertura_min"].clip(upper=TETO),
-                base=top["cobertura_min"].clip(upper=TETO), orientation="h", marker_color=LARANJA,
-                name="Faixa de cobertura", customdata=top[["cobertura_min", "cobertura_max"]],
-                hovertemplate="%{y}<br>mínima %{customdata[0]:.0%} · máxima %{customdata[1]:.0%}"
-                              "<extra></extra>")
-    fig.add_scatter(y=top["nome"], x=top["cobertura_min"].clip(upper=TETO), mode="markers",
-                    marker=dict(color=PRETO, size=9), name="Cobertura mínima", hoverinfo="skip")
-    fig.add_vline(x=1, line_dash="dash", line_color=CINZA)
-    fig.update_xaxes(tickformat=".0%", range=[0, TETO * 1.02], title_text="Cobertura do saldo pré-pago")
-    st.markdown("**As 10 IPs com maior saldo pré-pago**")
-    st.plotly_chart(estilo_grafico(fig, 380), width="stretch")
-    st.caption("Barras cortadas em 200%. A linha tracejada marca 100%. O alerta só aparece abaixo de 95% "
-               "na leitura máxima: a folga absorve o descompasso entre o saldo do último dia do "
-               "mês e a alocação dos recursos.")
+    n_top = min(10, len(cob))
+    cobrem = int((cob.nlargest(n_top, "prepago_ip")["cobertura_min"] >= 1).sum())
+    st.markdown(f"**Das {n_top} IPs com maior saldo pré-pago, {cobrem} cobrem 100% já na leitura mínima**")
+    st.caption("Ponto vazio = cobertura mínima; ponto cheio = máxima. A faixa cinza marca a "
+               "tolerância de 95% a 100%; fora da escala, a seta indica que o valor continua e o "
+               "rótulo à direita mostra o valor real.")
+    st.html(cobertura_html(cob))
+    st.caption("O alerta só aparece abaixo de 95% na leitura máxima: a folga absorve o descompasso "
+               "entre o saldo do último dia do mês e a alocação dos recursos.")
     if len(abaixo):
         with st.expander(f"IPs com cobertura abaixo de 95% até na leitura máxima ({len(abaixo)})"):
             tab = abaixo.sort_values("prepago_ip", ascending=False)

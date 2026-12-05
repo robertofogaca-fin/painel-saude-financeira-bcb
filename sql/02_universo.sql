@@ -48,6 +48,19 @@ WHERE ip.segmento_tb = 'Instituição de Pagamento'
 -- informado e são identificadas pelo tipo do conglomerado (TCB b3S/b3C).
 -- Os conglomerados do universo das IPs (dim_conglomerado_ip) ficam sempre no grupo das IPs.
 -- =====================================================================
+-- Grupo a partir do tipo da instituição (código "TI" do IF.data) e do tipo de consolidado
+-- (TCB). Usado para o líder do conglomerado e para a instituição individual
+CREATE OR REPLACE MACRO grupo_do_tipo(tipo, tcb) AS
+    CASE
+        WHEN tipo = '41'                                                THEN 'Instituições de pagamento'
+        WHEN tipo IN ('1', '2', '3', '4', '5', '6', '7', '8', '11', '13', '28', '39') THEN 'Bancos'
+        WHEN lower(tcb) LIKE 'b3%' OR tipo = '9'                         THEN 'Cooperativas'
+        WHEN tipo IN ('43', '44')                                       THEN 'SCDs e SEPs'
+        WHEN tipo = '14'                                                THEN 'Financeiras'
+        WHEN tipo IN ('15', '16', '21')                                 THEN 'Corretoras e distribuidoras'
+        ELSE 'Outras'
+    END;
+
 CREATE OR REPLACE TABLE dim_conglomerado AS
 WITH congl AS (
     SELECT
@@ -78,14 +91,6 @@ WITH congl AS (
 )
 SELECT
     *,
-    CASE
-        WHEN universo_ip OR segmento_lider = '41'                       THEN 'Instituições de pagamento'
-        WHEN segmento_lider IN ('1', '2', '3', '4', '5', '6', '7', '8', '11', '13', '28', '39')
-                                                                         THEN 'Bancos'
-        WHEN lower(tcb) LIKE 'b3%' OR segmento_lider = '9'              THEN 'Cooperativas'
-        WHEN segmento_lider IN ('43', '44')                             THEN 'SCDs e SEPs'
-        WHEN segmento_lider = '14'                                      THEN 'Financeiras'
-        WHEN segmento_lider IN ('15', '16', '21')                       THEN 'Corretoras e distribuidoras'
-        ELSE 'Outras'
-    END AS grupo
+    CASE WHEN universo_ip THEN 'Instituições de pagamento'
+         ELSE grupo_do_tipo(segmento_lider, tcb) END AS grupo
 FROM congl;

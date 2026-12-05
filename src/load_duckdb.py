@@ -9,6 +9,8 @@ Executa, em ordem, os arquivos da pasta sql/ e cria data/warehouse.duckdb com:
   fct_cobertura_ip                     (cobertura do saldo pré-pago, balancete COSIF da IP)
   mart_indicadores, mart_segmento      (painel das IPs)
   mart_sistema, mart_grupo             (visão de todo o sistema, por segmento)
+  mart_entidades, mart_demonstrativos  (balanço e DRE resumidos, individual e conglomerado)
+  mart_ip_individual                   (IPs na visão individual)
 
 Depois roda checagens de qualidade, mostra um resumo e exporta para data/app/
 os Parquet que o app lê. A exportação só acontece se:
@@ -39,6 +41,10 @@ TABELAS_APP = {  # tabela -> chave única (para ordenar e comparar)
     "mart_segmento": ["anomes"],
     "mart_sistema": ["anomes", "cod_conglomerado"],   # todo o sistema (visão por segmento)
     "mart_grupo": ["anomes", "grupo"],
+    # comparar empresas (individual ou conglomerado) e IPs individuais (sql/05_demonstrativos.sql)
+    "mart_entidades": ["anomes", "visao", "cod"],
+    "mart_demonstrativos": ["anomes", "visao", "cod", "bloco", "ordem", "item"],
+    "mart_ip_individual": ["anomes", "cnpj"],
 }
 
 SQL_DIR = ROOT / "sql"
@@ -71,6 +77,12 @@ CHECAGENS = {
     "IPs com saldo pré-pago no IF.data, mas sem conta pré-paga no balancete da IP líder":
         "SELECT count(*) FROM mart_indicadores WHERE conta_pagamento_prepaga > 0 AND prepago_ip IS NULL "
         "AND anomes IN (SELECT DISTINCT anomes FROM stg_cosif)",
+    "Empresas com balanço e DRE resumidos na última data-base (conglomerado / individual)":
+        "SELECT string_agg(n::VARCHAR, ' / ' ORDER BY visao) FROM (SELECT visao, count(*) n "
+        "FROM mart_entidades WHERE anomes = (SELECT max(anomes) FROM mart_entidades) GROUP BY 1)",
+    "IPs na visão individual na última data-base (dentro de grupos de outros segmentos)":
+        "SELECT count(*) || ' (' || count(*) FILTER (WHERE NOT lidera_conglomerado) || ')' "
+        "FROM mart_ip_individual WHERE anomes = (SELECT max(anomes) FROM mart_ip_individual)",
     "Trimestres no universo":
         "SELECT count(DISTINCT anomes) FROM dim_conglomerado_ip",
 }
@@ -119,7 +131,7 @@ def exportar_para_app(con: duckdb.DuckDBPyConnection) -> bool:
             print(f"  sem mudança: data/app/{tabela}.parquet")
             continue
         con.execute(f"COPY (SELECT * FROM {tabela} ORDER BY {', '.join(chaves)}) "
-                    f"TO '{arq.as_posix()}' (FORMAT parquet)").fetchall()
+                    f"TO '{arq.as_posix()}' (FORMAT parquet, COMPRESSION zstd)").fetchall()
         print(f"  exportado:   data/app/{tabela}.parquet")
         mudou = True
     return mudou
