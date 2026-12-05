@@ -179,6 +179,7 @@ table.ips tr:last-child td{border-bottom:0}
 @media (prefers-color-scheme:dark){.rk .c.up{color:#5CC98A}.rk .c.dn{color:#F08A80}}
 @media(max-width:640px){.rk{grid-template-columns:22px minmax(0,1fr) 58px 42px 46px 54px}.rk .t{display:none}}
 #ranking{margin:8px 0 10px}
+.grafico .var{font-size:.84rem;color:var(--text)}
 @media(max-width:640px){.graficos{grid-template-columns:1fr}.grafico .plot{height:260px}.grafico #g-alertas{height:380px}}
 </style>
 </head>
@@ -202,11 +203,11 @@ table.ips tr:last-child td{border-bottom:0}
   <div class="grafico"><h3>Quem são as 10 maiores</h3><p>Ativo total em R$ bilhões, participação no segmento, participação acumulada e crescimento do ativo em 12 meses</p><div id="ranking" translate="no"></div></div>
 </div>
 <div class="graficos">
-  <div class="grafico"><h3>Ativo total do segmento</h3><p>Soma dos conglomerados liderados por IPs, em R$ bilhões</p><div class="plot" id="g-ativo"></div></div>
+  <div class="grafico"><h3>Ativo total do segmento</h3><p>Soma dos conglomerados liderados por IPs, em R$ bilhões<br><span class="var" id="v-ativo"></span></p><div class="plot" id="g-ativo"></div></div>
   <div class="grafico"><h3>Solidez e rentabilidade</h3><p>Medianas do segmento: Índice de Basileia e ROE de 12 meses</p><div class="plot" id="g-medianas"></div></div>
   <div class="grafico"><h3>Concentração ao longo do tempo</h3><p>Participação dos 5 maiores no ativo do segmento</p><div class="plot" id="g-top5"></div></div>
   <div class="grafico"><h3>Alertas ao longo do tempo</h3><p>Número de conglomerados em cada situação</p><div class="plot" id="g-alertas"></div></div>
-  <div class="grafico"><h3>Saldo de contas pré-pagas</h3><p>Soma do segmento, em R$ bilhões (dado disponível a partir de 03/2025)</p><div class="plot" id="g-conta"></div></div>
+  <div class="grafico"><h3>Saldo de contas pré-pagas</h3><p>Soma do segmento, em R$ bilhões<br><span class="var" id="v-conta"></span></p><div class="plot" id="g-conta"></div></div>
 </div>
 </div></section>
 
@@ -294,17 +295,36 @@ document.getElementById('ranking').innerHTML =
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 function desenhar() {
   const cor = {acc: css('--accent'), txt: css('--text'), muted: css('--muted'), line: css('--line')};
-  const x = S.map(s => s.data);
+  const tri = d => `${+d.slice(0, 2) / 3}T${d.slice(-2)}`;   // 06/2026 -> 2T26
+  const x = S.map(s => tri(s.data));
   const base = (yfmt, extra = {}) => ({
-    margin: {l: 52, r: 12, t: 14, b: 62}, paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: 'rgba(0,0,0,0)',
+    margin: {l: 52, r: 12, t: 14, b: 36}, paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: 'rgba(0,0,0,0)',
     font: {family: 'Arial, sans-serif', size: 12, color: cor.muted},
-    xaxis: {type: 'category', gridcolor: 'rgba(0,0,0,0)', tickangle: -45, linecolor: cor.line},
+    xaxis: {type: 'category', gridcolor: 'rgba(0,0,0,0)', tickangle: 'auto', linecolor: cor.line},
     yaxis: {gridcolor: cor.line, zerolinecolor: cor.line, tickformat: yfmt, rangemode: 'tozero'},
     legend: {orientation: 'h', y: 1.12, x: 0}, hovermode: 'x unified', separators: ',.', ...extra,
   });
   const cfg = {displayModeBar: false, responsive: true};
-  Plotly.react('g-ativo', [{x, y: S.map(s => s.ativo / 1e9), type: 'bar', marker: {color: cor.acc},
-    hovertemplate: 'R$ %{y:,.1f} bi<extra></extra>'}], base(',.0f'), cfg);
+  // barras por trimestre no modelo do painel: anteriores em cinza, último em laranja,
+  // valor em cima de cada barra e, no subtítulo, a variação contra o mesmo trimestre do ano anterior
+  const barras = (id, pts, campo) => {
+    const xs = pts.map(s => tri(s.data)), ys = pts.map(s => s[campo] / 1e9);
+    const n = ys.length - 1;
+    Plotly.react('g-' + id, [{x: xs, y: ys, type: 'bar',
+      marker: {color: ys.map((_, i) => i === n ? cor.acc : cor.muted), opacity: ys.map((_, i) => i === n ? 1 : .45)},
+      text: ys.map(v => nf(v, v < 100 ? 1 : 0)), textposition: 'outside', cliponaxis: false,
+      textfont: {size: 10, color: cor.txt}, hovertemplate: 'R$ %{y:,.1f} bi<extra></extra>'}],
+      base(',.0f', {xaxis: {type: 'category', gridcolor: 'rgba(0,0,0,0)', tickangle: 'auto', linecolor: cor.line},
+                    margin: {l: 44, r: 8, t: 22, b: 36}}), cfg);
+    const ult = pts[n], ant = pts.find(s => s.data.slice(0, 3) === ult.data.slice(0, 3) && +s.data.slice(-4) === +ult.data.slice(-4) - 1);
+    let txt = `${tri(ult.data)}: ${brl(ult[campo])}`;
+    if (ant && ant[campo] > 0) {
+      const v = ult[campo] / ant[campo] - 1;
+      txt += ` · ${v >= 0 ? '+' : ''}${nf(v * 100)}% contra o ${tri(ant.data)}`;
+    }
+    document.getElementById('v-' + id).textContent = txt;
+  };
+  barras('ativo', S, 'ativo');
   Plotly.react('g-medianas', [
     {x, y: S.map(s => s.basileia), name: 'Basileia', mode: 'lines+markers', line: {color: cor.acc, width: 3}, hovertemplate: '%{y:.1%}'},
     {x, y: S.map(s => s.roe), name: 'ROE 12m', mode: 'lines+markers', line: {color: cor.txt, width: 2}, hovertemplate: '%{y:.1%}'},
@@ -315,10 +335,8 @@ function desenhar() {
     {x, y: S.map(s => s.prejuizo), name: 'Prejuízo em 12 meses', mode: 'lines+markers', line: {color: cor.acc, width: 3}},
     {x, y: S.map(s => s.quedas), name: 'Basileia em queda por 3 trimestres', mode: 'lines+markers', line: {color: cor.txt, width: 2}},
     {x, y: S.map(s => s.pl_neg), name: 'PL negativo', mode: 'lines+markers', line: {color: cor.muted, width: 2}},
-  ], base(',d', {margin: {l: 52, r: 12, t: 84, b: 62}, legend: {orientation: 'h', y: 1.42, x: 0}}), cfg);
-  const sc = S.filter(s => s.conta != null);
-  Plotly.react('g-conta', [{x: sc.map(s => s.data), y: sc.map(s => s.conta / 1e9), type: 'bar', marker: {color: cor.acc},
-    hovertemplate: 'R$ %{y:,.1f} bi<extra></extra>'}], base(',.0f'), cfg);
+  ], base(',d', {margin: {l: 52, r: 12, t: 84, b: 36}, legend: {orientation: 'h', y: 1.42, x: 0}}), cfg);
+  barras('conta', S.filter(s => s.conta != null), 'conta');
 }
 if (window.Plotly) desenhar();
 window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => window.Plotly && desenhar());
