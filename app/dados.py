@@ -333,10 +333,11 @@ def cobertura_html(cob: pd.DataFrame, n: int = 10, lo: float = 0.5, hi: float = 
            'fill="currentColor" fill-opacity=".07"/>']
     passo = 0.1 if hi - lo <= 1.2 else 0.25
     t = lo
+    tracejado = ' stroke-dasharray="4 3"'
     while t <= hi + 1e-9:
         cem = abs(t - 1) < 1e-9
         svg.append(f'<line x1="{x(t):.1f}" x2="{x(t):.1f}" y1="{T - 6}" y2="{alto}" stroke="currentColor" '
-                   f'stroke-opacity="{.55 if cem else .12}"{" stroke-dasharray=\"4 3\"" if cem else ""}/>'
+                   f'stroke-opacity="{.55 if cem else .12}"{tracejado if cem else ""}/>'
                    f'<text x="{x(t):.1f}" y="{H - 6}" text-anchor="middle" font-size="11" '
                    f'fill="currentColor" fill-opacity=".6">{t:.0%}</text>')
         t += passo
