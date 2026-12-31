@@ -75,9 +75,9 @@ GLOSSARIO = {
     "cobertura_min": "Recursos nas contas específicas da Res. BCB 80/2021 (depósito de moeda eletrônica "
                      "no BCB, COSIF 1.4.2.02.00, e títulos vinculados a saldos em conta pré-paga, "
                      "1.3.6.25.00) divididos pelo saldo em conta pré-paga, no balancete COSIF da IP líder.",
-    "cobertura_max": "Soma à cobertura mínima a Conta PI no BCB (1.4.2.06.00) e as compromissadas "
-                     "(1.2.1.10.00), que a norma também admite, mas que o balancete não separa do "
-                     "restante da liquidez da IP. Pode passar muito de 100% em IPs com Pix de alto volume.",
+    "cobertura_max": "Soma à cobertura mínima as compromissadas (1.2.1.10.00), que a norma admite sob "
+                     "condições, mas que o balancete não separa do restante da liquidez da IP. O saldo "
+                     "da Conta PI não conta para a exigência e fica fora.",
     "lucro_12m": "Soma do lucro líquido dos 4 últimos trimestres. O IF.data publica o lucro acumulado "
                  "no semestre; o painel converte para trimestre antes de somar.",
 }

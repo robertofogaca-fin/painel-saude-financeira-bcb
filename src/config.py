@@ -56,7 +56,7 @@ CONTAS_COSIF = {
     "3096600002": "prepago_str",      # 3.0.9.66.00-2 Conta pré-paga no fechamento do STR (controle)
     "1420200001": "ccme",             # 1.4.2.02.00-1 BCB - depósitos de moeda eletrônica
     "1362500003": "titulos_vinculados",  # 1.3.6.25.00-3 Títulos vinculados a saldos em conta pré-paga
-    "1420600003": "conta_pi",         # 1.4.2.06.00-3 BCB - conta de pagamento instantâneo
+    "1420600003": "conta_pi",         # 1.4.2.06.00-3 BCB - conta de pagamento instantâneo (só informativa: não entra na cobertura)
     "1211000001": "compromissadas",   # 1.2.1.10.00-1 Revendas a liquidar - posição bancada
 }
 

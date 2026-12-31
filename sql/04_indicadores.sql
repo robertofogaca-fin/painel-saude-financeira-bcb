@@ -72,7 +72,7 @@ SELECT
     CASE WHEN anomes_a1 = anomes - 100
          THEN conta_pagamento_prepaga / nullif(conta_pagamento_a1, 0) - 1 END         AS cresc_conta_pagamento_12m,
     -- cobertura do saldo pré-pago da IP líder (balancete COSIF individual, fct_cobertura_ip).
-    -- Faixa: mínima = contas específicas da norma; máxima = soma Conta PI e compromissadas.
+    -- Faixa: mínima = contas específicas da norma; máxima = soma as compromissadas (Conta PI não conta).
     -- Nulo quando não há balancete ou a IP não tem saldo pré-pago.
     prepago_ip,
     CASE WHEN prepago_ip > 0 THEN recursos_estritos / prepago_ip END                AS cobertura_min,

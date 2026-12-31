@@ -79,9 +79,10 @@ JOIN dim_conglomerado d
 -- Cobertura do saldo de contas pré-pagas, pelo balancete COSIF individual da IP
 -- (Res. BCB 80/2021: o saldo deve estar em espécie no BCB ou em títulos públicos).
 --   estrito:  contas específicas da norma (CCME no BCB + títulos vinculados)
---   ampliado: soma a Conta PI e as compromissadas, que a norma admite
---             (IN BCB 317/2022 e Res. BCB 80, §3º), mas que o balancete não separa
---             do restante da liquidez da IP
+--   ampliado: soma as compromissadas, que a norma admite sob condições (art. 22, §3º),
+--             mas que o balancete não separa do restante da liquidez da IP
+-- A Conta PI (1.4.2.06.00) fica FORA das duas leituras: o saldo dela não conta para a
+-- exigência (art. 22, §2º: a espécie fica na CCME; Voto 297/2021-BCB, §11).
 -- =====================================================================
 CREATE OR REPLACE TABLE fct_cobertura_ip AS
 SELECT
@@ -93,7 +94,6 @@ SELECT
       + coalesce(max(saldo) FILTER (WHERE conta = '1362500003'), 0)         AS recursos_estritos,
     coalesce(max(saldo) FILTER (WHERE conta = '1420200001'), 0)
       + coalesce(max(saldo) FILTER (WHERE conta = '1362500003'), 0)
-      + coalesce(max(saldo) FILTER (WHERE conta = '1420600003'), 0)
       + coalesce(max(saldo) FILTER (WHERE conta = '1211000001'), 0)         AS recursos_ampliados
 FROM stg_cosif
 GROUP BY 1, 2;

@@ -66,11 +66,12 @@ REF_CSV = ("cod_conglomerado,nome_conglomerado,segmento_prudencial,tcb,cnpj_lide
 
 # Balancete COSIF da IP_A: (conta, saldo). IP_B não é líder e não deve entrar.
 COSIF = {
-    # 12/2024: só 50 na CCME e 10 na Conta PI para 100 de saldo -> 50% a 60%, com alerta
-    202412: [("4193000009", 100), ("1420200001", 50), ("1420600003", 10)],
-    # 03/2025: 90 + 5 nas contas da norma e mais 2 na Conta PI -> 95% a 97%: abaixo de 100%,
-    # mas dentro da folga de 5 pontos, sem alerta
-    202503: [("4193000009", 100), ("1420200001", 90), ("1362500003", 5), ("1420600003", 2)],
+    # 12/2024: 50 na CCME e 10 em compromissadas para 100 de saldo -> 50% a 60%, com alerta.
+    # Os 500 na Conta PI não contam para a exigência e não podem mudar a cobertura
+    202412: [("4193000009", 100), ("1420200001", 50), ("1211000001", 10), ("1420600003", 500)],
+    # 03/2025: 90 + 5 nas contas da norma e mais 2 em compromissadas -> 95% a 97%: abaixo de
+    # 100%, mas dentro da folga de 5 pontos, sem alerta
+    202503: [("4193000009", 100), ("1420200001", 90), ("1362500003", 5), ("1211000001", 2)],
 }
 
 

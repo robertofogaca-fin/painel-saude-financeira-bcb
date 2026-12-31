@@ -262,7 +262,7 @@ def destaques(a: dict, t: dict | None, y: dict | None, ind: pd.DataFrame) -> lis
             baixo = int(c["alerta_cobertura"].astype("boolean").fillna(False).sum())
             out.append(f"Das <b>{len(c)}</b> IPs líderes com saldo em conta pré-paga, {ok} têm "
                        f"cobertura de 100% ou mais só nas contas específicas da Res. BCB 80 e "
-                       f"<b>{baixo}</b> ficam abaixo de 95% mesmo somando Conta PI e compromissadas.")
+                       f"<b>{baixo}</b> ficam abaixo de 95% mesmo somando as compromissadas.")
 
     return out
 
@@ -540,7 +540,7 @@ def gerar(anomes: int | None = None, saida: Path = SAIDA) -> Path:
                        "pequenas não distorçam o segmento. Basileia acima de 100% é marcado como não "
                        "comparável. <b>Cobertura do saldo pré-pago:</b> balancete COSIF individual da IP "
                        "líder, a partir de 03/2025; a mínima usa o depósito de moeda eletrônica no BCB e os "
-                       "títulos vinculados, a máxima soma Conta PI e compromissadas. <b>Visão individual:</b> "
+                       "títulos vinculados, a máxima soma as compromissadas; a Conta PI não conta. <b>Visão individual:</b> "
                        "IF.data por CNPJ (relatório 1006).", E["nota"]),
              Spacer(1, 2),
              Paragraph(f"Fonte: Banco Central do Brasil, IF.data e balancetes COSIF (dados abertos, licença ODbL). "
@@ -584,7 +584,7 @@ def gerar(anomes: int | None = None, saida: Path = SAIDA) -> Path:
                            f"{ok} cobrem 100% já na leitura mínima", E["h2"]),
                  Paragraph("Pela Res. BCB 80/2021, o saldo precisa estar depositado no Banco Central ou em "
                            "títulos públicos federais. Ponto vazio: cobertura mínima (só as contas específicas "
-                           "da norma). Ponto cheio: máxima (soma Conta PI e compromissadas). Faixa cinza: "
+                           "da norma). Ponto cheio: máxima (soma as compromissadas). Faixa cinza: "
                            "tolerância de 95% a 100%. Fora da escala, a seta indica que o valor continua.",
                            E["nota"]), Spacer(1, 3),
                  Image(g["cobertura"], width=128 * mm, height=48 * mm)]

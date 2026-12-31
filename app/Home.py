@@ -90,8 +90,9 @@ st.caption("Pela Resolução BCB 80/2021, o saldo das contas pré-pagas precisa 
            "Banco Central ou aplicado em títulos públicos federais. O painel lê o balancete COSIF "
            "individual da IP líder e mostra uma faixa: a **cobertura mínima** usa só as contas "
            "específicas da norma (depósito de moeda eletrônica no BCB e títulos vinculados); a "
-           "**máxima** soma a Conta PI e as compromissadas, que a norma também admite, mas que o "
-           "balancete não separa do restante da liquidez da IP.")
+           "**máxima** soma as compromissadas, que a norma admite sob condições, mas que o "
+           "balancete não separa do restante da liquidez da IP. O saldo da Conta PI não conta "
+           "para a exigência e fica fora das duas leituras.")
 cob = d[d["prepago_ip"] > 0] if "prepago_ip" in d else d.iloc[0:0]
 if len(cob):
     abaixo = cob[cob["alerta_cobertura"].astype("boolean").fillna(False)]
