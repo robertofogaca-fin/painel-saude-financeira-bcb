@@ -48,7 +48,7 @@ PRETO = "#111111"
 CINZA = "#6B6B6B"
 CINZA_CLARO = "#E8E4DD"
 CINZA_BARRA = "#B4B2A9"
-VERDE, AMBAR, VERMELHO = "#1D7A46", "#C98A00", "#B3261E"
+VERMELHO = "#B3261E"
 FUNDO = "#FAFAF8"
 
 URL_PAINEL = "robertofogaca.com.br/painel"
@@ -262,7 +262,7 @@ def destaques(a: dict, t: dict | None, y: dict | None, ind: pd.DataFrame) -> lis
             baixo = int(c["alerta_cobertura"].astype("boolean").fillna(False).sum())
             out.append(f"Das <b>{len(c)}</b> IPs líderes com saldo em conta pré-paga, {ok} têm "
                        f"cobertura de 100% ou mais só nas contas específicas da Res. BCB 80 e "
-                       f"<b>{baixo}</b> ficam abaixo de 95% mesmo somando as compromissadas.")
+                       f"em <b>{baixo}</b> o balancete não identifica onde está parte dos recursos.")
 
     return out
 
@@ -311,12 +311,10 @@ def _barras_tri(ax, anomes: list[int], valores: pd.Series, titulo: str, media: b
 def _halteres(ax, cob: pd.DataFrame, lo: float = .5, hi: float = 1.5) -> None:
     """Cobertura mínima (ponto vazio) e máxima (cheio) das IPs com maior saldo pré-pago."""
     top = cob.nlargest(10, "prepago_ip").iloc[::-1]
-    cor = lambda mn, mx: VERDE if mn >= 1 else (AMBAR if mx >= .95 else VERMELHO)  # noqa: E731
     clip = lambda v: min(max(v, lo), hi)  # noqa: E731
-    ax.axvspan(.95, 1, color=CINZA_CLARO, alpha=.6, zorder=0)
     ax.axvline(1, color=CINZA, lw=.8, ls="--", zorder=1)
     for k, r in enumerate(top.itertuples()):
-        c = cor(r.cobertura_min, r.cobertura_max)
+        c = LARANJA
         x1, x2 = clip(r.cobertura_min), clip(r.cobertura_max)
         ax.plot([x1, x2], [k, k], color=c, lw=2.2, solid_capstyle="round", zorder=2)
         ax.scatter([x1], [k], s=26, facecolor="white", edgecolor=c, linewidth=1.4, zorder=3)
@@ -337,9 +335,8 @@ def _halteres(ax, cob: pd.DataFrame, lo: float = .5, hi: float = 1.5) -> None:
     ax.grid(axis="x", color=CINZA_CLARO, lw=.5)
     ax.spines["left"].set_visible(False)
     ax.tick_params(axis="y", length=0)
-    for c, t, xx in ((VERDE, "Cobre na mínima", 0), (AMBAR, "Cobre só na máxima", .3),
-                     (VERMELHO, "Abaixo de 95%", .62)):
-        ax.text(xx, 1.04, "■", color=c, transform=ax.transAxes, fontsize=8)
+    for s, t, xx in (("○", "Mínima: só contas específicas", 0), ("●", "Máxima: soma compromissadas", .45)):
+        ax.text(xx, 1.04, s, color=LARANJA, transform=ax.transAxes, fontsize=8)
         ax.text(xx + .03, 1.04, t, color=CINZA, transform=ax.transAxes, fontsize=7)
 
 
@@ -578,21 +575,16 @@ def gerar(anomes: int | None = None, saida: Path = SAIDA) -> Path:
         cob = d[(d.prepago_ip > 0)].dropna(subset=["cobertura_min", "cobertura_max"])
         top10 = cob.nlargest(10, "prepago_ip")
         ok = int((top10.cobertura_min >= 1).sum())
-        abaixo = cob[cob.alerta_cobertura.astype("boolean").fillna(False)].sort_values(
-            "prepago_ip", ascending=False)
         bloco = [Paragraph(f"Cobertura do saldo pré-pago: das {len(top10)} IPs com maior saldo, "
                            f"{ok} cobrem 100% já na leitura mínima", E["h2"]),
                  Paragraph("Pela Res. BCB 80/2021, o saldo precisa estar depositado no Banco Central ou em "
                            "títulos públicos federais. Ponto vazio: cobertura mínima (só as contas específicas "
-                           "da norma). Ponto cheio: máxima (soma as compromissadas). Faixa cinza: "
-                           "tolerância de 95% a 100%. Fora da escala, a seta indica que o valor continua.",
+                           "da norma). Ponto cheio: máxima (soma as compromissadas). Fora da "
+                           "escala, a seta indica que o valor continua. Um percentual menor não indica "
+                           "descumprimento: a exigência é apurada no fechamento do STR, e o balancete mostra "
+                           "o saldo contábil do último dia do mês.",
                            E["nota"]), Spacer(1, 3),
                  Image(g["cobertura"], width=128 * mm, height=48 * mm)]
-        if len(abaixo):
-            nomes = ", ".join(f"{r.nome} ({pct(r.cobertura_max, 0)})" for r in abaixo.itertuples())
-            bloco += [Spacer(1, 3), Paragraph(f"<b>Abaixo de 95% até na leitura máxima ({len(abaixo)}):</b> "
-                                              f"{nomes}. Leitura do balancete, não verificação de "
-                                              "cumprimento da norma.", E["nota"])]
         hist += [KeepTogether(bloco), Spacer(1, 2)]
 
     ip = carregar_individual()

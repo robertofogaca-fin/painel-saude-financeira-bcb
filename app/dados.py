@@ -307,30 +307,26 @@ def ranking_html(d: pd.DataFrame, valor: str = "ativo_total", n: int = 10, divis
     return "".join(html)
 
 
-VERDE, AMBAR, VERMELHO = "#1D7A46", "#C98A00", "#B3261E"
+VERMELHO = "#B3261E"
 
 
 def cobertura_html(cob: pd.DataFrame, n: int = 10, lo: float = 0.5, hi: float = 1.5) -> str:
     """Halteres da cobertura do saldo pré-pago das n IPs com maior saldo: ponto vazio = mínima,
-    cheio = máxima, cor pelo status (cobre na mínima, só na máxima, abaixo de 95%). A faixa
-    cinza marca a tolerância de 95% a 100%. Valores fora da escala ficam presos na borda com
-    uma seta, e o rótulo mostra sempre o valor real."""
+    cheio = máxima. Uma cor só, sem status: o balancete não permite julgar o cumprimento da
+    norma. Valores fora da escala ficam presos na borda com uma seta, e o rótulo mostra
+    sempre o valor real."""
     top = cob.dropna(subset=["cobertura_min", "cobertura_max"]).nlargest(n, "prepago_ip")
     if top.empty:
         return ""
     W, L, R, T, rh = 680, 160, 100, 14, 32
     H = T + len(top) * rh + 26
     x = lambda v: L + (max(lo, min(hi, v)) - lo) / (hi - lo) * (W - L - R)
-    def cor(mn, mx):
-        return VERDE if mn >= 1 else (AMBAR if mx >= 0.95 else VERMELHO)
     def pct(v):
         return "acima de 200%" if v > 2 else f"{v:.0%}"
     alto = T - 6 + len(top) * rh
     svg = [f'<svg viewBox="0 0 {W} {H}" width="100%" role="img" '
            'aria-label="Cobertura mínima e máxima do saldo pré-pago das maiores IPs" '
-           'style="font-family:Arial,sans-serif;color:inherit">',
-           f'<rect x="{x(.95):.1f}" y="{T - 6}" width="{x(1) - x(.95):.1f}" height="{alto - T + 6}" '
-           'fill="currentColor" fill-opacity=".07"/>']
+           'style="font-family:Arial,sans-serif;color:inherit">']
     passo = 0.1 if hi - lo <= 1.2 else 0.25
     t = lo
     tracejado = ' stroke-dasharray="4 3"'
@@ -343,7 +339,7 @@ def cobertura_html(cob: pd.DataFrame, n: int = 10, lo: float = 0.5, hi: float = 
         t += passo
     for i, r in enumerate(top.itertuples()):
         y = T + i * rh + 8
-        c = cor(r.cobertura_min, r.cobertura_max)
+        c = LARANJA
         x1, x2 = x(r.cobertura_min), x(r.cobertura_max)
         nome = r.nome if len(r.nome) <= 22 else r.nome[:21] + "…"
         svg.append(f'<g><title>{r.nome}: mínima {pct(r.cobertura_min)}, máxima {pct(r.cobertura_max)}</title>'
@@ -364,9 +360,9 @@ def cobertura_html(cob: pd.DataFrame, n: int = 10, lo: float = 0.5, hi: float = 
     svg.append("</svg>")
     legenda = "".join(
         f'<span style="display:inline-flex;align-items:center;gap:5px;margin-right:16px">'
-        f'<span style="width:10px;height:10px;border-radius:2px;background:{c}"></span>{t}</span>'
-        for c, t in ((VERDE, "Cobre na mínima"), (AMBAR, "Cobre só na máxima"),
-                     (VERMELHO, "Abaixo de 95%")))
+        f'<span style="width:10px;height:10px;border-radius:50%;box-sizing:border-box;'
+        f'border:2px solid {LARANJA};background:{fundo}"></span>{t}</span>'
+        for fundo, t in (("white", "Mínima: só contas específicas"), (LARANJA, "Máxima: soma compromissadas")))
     return (f'<div translate="no" class="notranslate" style="font-family:Arial,sans-serif"><div style="font-size:12px;opacity:.75;'
             f'margin-bottom:4px">{legenda}</div>{"".join(svg)}</div>')
 

@@ -98,30 +98,19 @@ if len(cob):
     abaixo = cob[cob["alerta_cobertura"].astype("boolean").fillna(False)]
     so_ampliada = cob[(cob["cobertura_min"] < 1) & (cob["cobertura_max"] >= 0.95)]
     k1, k2, k3 = st.columns(3)
-    k1.metric("Mínima de 100% ou mais", f"{int((cob['cobertura_min'] >= 1).sum())} de {len(cob)}")
-    k2.metric("95% ou mais só na leitura máxima", f"{len(so_ampliada)}")
-    k3.metric("Abaixo de 95% até na máxima", f"{len(abaixo)}")
+    k1.metric("100% ou mais nas contas específicas", f"{int((cob['cobertura_min'] >= 1).sum())} de {len(cob)}")
+    k2.metric("95% ou mais com compromissadas", f"{len(so_ampliada)}")
+    k3.metric("Parte não identificada no balancete", f"{len(abaixo)}")
     n_top = min(10, len(cob))
     cobrem = int((cob.nlargest(n_top, "prepago_ip")["cobertura_min"] >= 1).sum())
     st.markdown(f"**Das {n_top} IPs com maior saldo pré-pago, {cobrem} cobrem 100% já na leitura mínima**")
-    st.caption("Ponto vazio = cobertura mínima; ponto cheio = máxima. A faixa cinza marca a "
-               "tolerância de 95% a 100%; fora da escala, a seta indica que o valor continua e o "
-               "rótulo à direita mostra o valor real.")
+    st.caption("Ponto vazio = cobertura mínima; ponto cheio = máxima. Fora da escala, a seta indica "
+               "que o valor continua e o rótulo à direita mostra o valor real.")
     st.html(cobertura_html(cob))
-    st.caption("O alerta só aparece abaixo de 95% na leitura máxima: a folga absorve o descompasso "
-               "entre o saldo do último dia do mês e a alocação dos recursos.")
-    if len(abaixo):
-        with st.expander(f"IPs com cobertura abaixo de 95% até na leitura máxima ({len(abaixo)})"):
-            tab = abaixo.sort_values("prepago_ip", ascending=False)
-            st.dataframe(pd.DataFrame({
-                "IP": tab["nome"],
-                "Saldo pré-pago": tab["prepago_ip"].map(fmt_brl),
-                "Cobertura mínima": tab["cobertura_min"].map(fmt_pct),
-                "Cobertura máxima": tab["cobertura_max"].map(fmt_pct),
-            }), hide_index=True, width="stretch")
-            st.caption("Leitura do balancete, não verificação de cumprimento da norma: a IP pode "
-                       "usar contas que o balancete no nível publicado não identifica, e o saldo é "
-                       "do último dia do mês.")
+    st.caption("**Como ler:** um percentual menor não indica descumprimento da norma. A exigência é "
+               "apurada no fechamento do STR, e o balancete mostra o saldo contábil do último dia "
+               "do mês. Além disso, a IP pode registrar os recursos em contas que este recorte não "
+               "identifica.")
 else:
     st.info("Cobertura disponível a partir da data-base 03/2025. Antes disso, o balancete que o "
             "BCB publica não separa essas contas. Em datas mais recentes, o balancete do trimestre "

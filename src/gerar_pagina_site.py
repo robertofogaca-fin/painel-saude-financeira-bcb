@@ -95,8 +95,7 @@ def montar_dados() -> dict:
         "cob_max": _limpo(getattr(r, "cobertura_max", None)),
         "alertas": [txt for col, txt in (("alerta_prejuizo_12m", "Prejuízo 12m"),
                                          ("alerta_basileia_3_quedas", "Basileia em queda"),
-                                         ("alerta_pl_negativo", "PL negativo"),
-                                         ("alerta_cobertura", "Cobertura abaixo de 95%"))
+                                         ("alerta_pl_negativo", "PL negativo"))
                     if _sim(getattr(r, col, False))],
     } for r in ult.itertuples()]
 
@@ -230,7 +229,7 @@ table.ips tr:last-child td{border-bottom:0}
 <p><b>Lucro.</b> O IF.data publica o lucro acumulado no semestre. O painel converte para trimestre antes de somar os 12 meses, senão o ROE sairia errado.</p>
 <p><b>Medianas.</b> Os comparativos usam mediana, e não média, para que instituições muito pequenas ou com Basileia não comparável não distorçam o segmento.</p>
 <p><b>Saldo de contas pré-pagas.</b> Saldo que os clientes mantêm em contas de pagamento pré-pagas (conta COSIF 4193000009, no Passivo). Pela Resolução BCB 80/2021, esse saldo precisa estar depositado no Banco Central ou aplicado em títulos públicos federais.</p>
-<p><b>Cobertura do saldo pré-pago.</b> Vem do balancete COSIF individual da IP líder, publicado pelo Banco Central. A cobertura mínima usa só as contas específicas da norma (depósito de moeda eletrônica no BCB e títulos vinculados). A máxima soma as compromissadas, que a norma admite sob condições, mas que o balancete não separa do restante da liquidez da IP. O saldo da Conta PI não conta para a exigência e fica fora das duas leituras. O alerta aparece só quando nem a leitura máxima chega a 95%: a folga absorve o descompasso entre o saldo do último dia do mês e a alocação dos recursos. É uma leitura do balancete, e não uma verificação de cumprimento da norma.</p>
+<p><b>Cobertura do saldo pré-pago.</b> Vem do balancete COSIF individual da IP líder, publicado pelo Banco Central. A cobertura mínima usa só as contas específicas da norma (depósito de moeda eletrônica no BCB e títulos vinculados). A máxima soma as compromissadas, que a norma admite sob condições, mas que o balancete não separa do restante da liquidez da IP. O saldo da Conta PI não conta para a exigência e fica fora das duas leituras. Um percentual menor não indica descumprimento: a exigência é apurada no fechamento do STR, o balancete mostra o saldo contábil do último dia do mês, e a IP pode registrar recursos em contas que este recorte não identifica. É uma leitura do balancete, e não uma verificação de cumprimento da norma.</p>
 <p><b>Atualização.</b> Uma rotina automática busca novas publicações do IF.data toda semana e só atualiza os dados depois de checagens de qualidade.</p>
 </div>
 <p class="note" id="rodape"></p>
